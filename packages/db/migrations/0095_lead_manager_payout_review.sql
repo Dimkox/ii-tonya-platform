@@ -2,6 +2,11 @@
 -- of the completed bank transfer can pay it. Historical PAID rows stay valid.
 ALTER TABLE lm_payout_requests DROP CONSTRAINT lm_payout_requests_status_check;
 ALTER TABLE lm_payout_requests
+  ADD COLUMN bank_declined_at timestamptz,
+  ADD COLUMN bank_declined_by bigint CHECK (bank_declined_by > 0),
+  ADD CONSTRAINT lm_payout_requests_bank_decline_check CHECK (
+    (bank_declined_at IS NULL) = (bank_declined_by IS NULL)
+    AND (bank_declined_at IS NULL OR (status='REJECTED' AND reviewed_at IS NOT NULL AND bank_declined_at>=reviewed_at))),
   ADD COLUMN reviewed_at timestamptz,
   ADD COLUMN reviewed_by bigint CHECK (reviewed_by > 0),
   ADD CONSTRAINT lm_payout_requests_status_check CHECK (status IN
@@ -44,7 +49,10 @@ BEGIN
   ELSE
     UPDATE lm_commissions_log SET payment_status='ACCRUED',payout_batch_id=NULL
       WHERE payout_batch_id=request AND partner_id=p.id AND payment_status='IN_BATCH';
-    UPDATE lm_payout_requests SET status='REJECTED',reviewed_at=clock_timestamp(),reviewed_by=actor
+    UPDATE lm_payout_requests SET status='REJECTED',
+      reviewed_at=coalesce(reviewed_at,clock_timestamp()), reviewed_by=coalesce(reviewed_by,actor),
+      bank_declined_at=CASE WHEN action='bank_declined' THEN clock_timestamp() END,
+      bank_declined_by=CASE WHEN action='bank_declined' THEN actor END
       WHERE request_id=request;
     -- The closure was conditional on the final transfer; no payment was made.
     IF r.is_final THEN UPDATE partners_lm_temp SET status='CONTRACTED',unblock_date=NULL WHERE id=p.id; END IF;

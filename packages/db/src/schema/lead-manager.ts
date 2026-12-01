@@ -184,6 +184,8 @@ export const lmPayoutRequests = pgTable(
     requestedAt: timestamp("requested_at", { withTimezone: true })
       .notNull()
       .default(sql`clock_timestamp()`),
+    bankDeclinedAt: timestamp("bank_declined_at", { withTimezone: true }),
+    bankDeclinedBy: bigint("bank_declined_by", { mode: "bigint" }),
     reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
     reviewedBy: bigint("reviewed_by", { mode: "bigint" }),
     processedAt: timestamp("processed_at", { withTimezone: true }),
@@ -201,6 +203,14 @@ export const lmPayoutRequests = pgTable(
     check(
       "lm_payout_requests_status_check",
       sql`status = ANY (ARRAY['REQUESTED'::text, 'APPROVED_BY_ADMIN'::text, 'REJECTED'::text, 'PAID'::text, 'ERASED_REVIEW'::text])`,
+    ),
+    check(
+      "lm_payout_requests_bank_decline_check",
+      sql`(bank_declined_at IS NULL) = (bank_declined_by IS NULL) AND (bank_declined_at IS NULL OR status = 'REJECTED'::text AND reviewed_at IS NOT NULL AND bank_declined_at >= reviewed_at)`,
+    ),
+    check(
+      "lm_payout_requests_bank_declined_by_check",
+      sql`bank_declined_by > 0`,
     ),
     check("lm_payout_requests_reviewed_by_check", sql`reviewed_by > 0`),
     check(

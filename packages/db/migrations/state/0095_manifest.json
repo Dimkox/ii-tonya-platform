@@ -482,9 +482,9 @@
     {
       "idx": 95,
       "tag": "0095_lead_manager_payout_review",
-      "sha256": "c6ee7d02fdccfae5e1bfeea6788617674d72d40bb61bfb2b1ffeb81b41762eb3"
+      "sha256": "f39dae0c35f64a524978cbaa03780fdb2547823ce4a00e6998ab7bb2ec537604"
     }
   ],
-  "snapshotSha256": "6b5a46d120755e96a6f08d37ea271780216099adf1dfef7974d4039317a457b2",
-  "sqlObjectsSha256": "9141059bdce97c4258c2b838d86369ed50b65d182abef60d00866a15349c1c3f"
+  "snapshotSha256": "e552ddb073e2de5f9c7ee0e5cebecddaf2ab348a4b3f56f8604fff1e286a6b44",
+  "sqlObjectsSha256": "048a81819fd3d822a6519a6fd20b76d44dbc8af760ff493ba1b039de0d90a0d5"
 }

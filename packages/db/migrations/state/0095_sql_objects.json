@@ -858,7 +858,7 @@
     {
       "name": "lm_decide_payout",
       "arguments": "request uuid, action text, reason_text text, actor bigint",
-      "definition": "CREATE OR REPLACE FUNCTION public.lm_decide_payout(request uuid, action text, reason_text text, actor bigint)\n RETURNS boolean\n LANGUAGE plpgsql\nAS $function$\nDECLARE p partners_lm_temp%ROWTYPE; r lm_payout_requests%ROWTYPE; reserved numeric; partner_name text;\nBEGIN\n  IF actor IS NULL OR actor <= 0 OR action IS NULL OR action NOT IN ('approve','reject','bank_declined')\n    OR (action IN ('reject','bank_declined') AND (reason_text IS NULL OR length(trim(reason_text)) NOT BETWEEN 1 AND 500))\n    THEN RETURN false; END IF;\n  SELECT partner.* INTO p FROM partners_lm_temp partner JOIN lm_payout_requests pay ON pay.partner_id=partner.id\n    WHERE pay.request_id=request AND partner.is_current FOR UPDATE OF partner;\n  IF NOT FOUND THEN RETURN false; END IF;\n  SELECT * INTO r FROM lm_payout_requests WHERE request_id=request\n    AND status=CASE action WHEN 'bank_declined' THEN 'APPROVED_BY_ADMIN' ELSE 'REQUESTED' END FOR UPDATE;\n  IF NOT FOUND THEN RETURN false; END IF;\n  SELECT coalesce(sum(amount),0) INTO reserved FROM lm_commissions_log\n    WHERE payout_batch_id=request AND partner_id=p.id AND payment_status='IN_BATCH';\n  IF r.amount_requested<>reserved THEN RAISE EXCEPTION 'lm_payout_batch_inconsistent'; END IF;\n  IF action='approve' THEN\n    UPDATE lm_payout_requests SET status='APPROVED_BY_ADMIN',reviewed_at=clock_timestamp(),reviewed_by=actor\n      WHERE request_id=request;\n    SELECT full_name INTO STRICT partner_name FROM partners_lm_active WHERE partner_id=p.id;\n    INSERT INTO lm_events(kind,tg_user_id,request_id,payload) VALUES('staff_payout_approved',p.tg_user_id,request,\n      jsonb_build_object('amount',r.amount_requested,'full_name',partner_name,'details',r.recipient_details_snapshot));\n  ELSE\n    UPDATE lm_commissions_log SET payment_status='ACCRUED',payout_batch_id=NULL\n      WHERE payout_batch_id=request AND partner_id=p.id AND payment_status='IN_BATCH';\n    UPDATE lm_payout_requests SET status='REJECTED',reviewed_at=clock_timestamp(),reviewed_by=actor\n      WHERE request_id=request;\n    -- The closure was conditional on the final transfer; no payment was made.\n    IF r.is_final THEN UPDATE partners_lm_temp SET status='CONTRACTED',unblock_date=NULL WHERE id=p.id; END IF;\n    INSERT INTO lm_events(kind,tg_user_id,request_id,payload) VALUES('promo_payout_rejected',p.tg_user_id,request,\n      jsonb_build_object('reason',trim(reason_text),'amount',reserved,'is_final',r.is_final));\n  END IF;\n  RETURN true;\nEND $function$\n"
+      "definition": "CREATE OR REPLACE FUNCTION public.lm_decide_payout(request uuid, action text, reason_text text, actor bigint)\n RETURNS boolean\n LANGUAGE plpgsql\nAS $function$\nDECLARE p partners_lm_temp%ROWTYPE; r lm_payout_requests%ROWTYPE; reserved numeric; partner_name text;\nBEGIN\n  IF actor IS NULL OR actor <= 0 OR action IS NULL OR action NOT IN ('approve','reject','bank_declined')\n    OR (action IN ('reject','bank_declined') AND (reason_text IS NULL OR length(trim(reason_text)) NOT BETWEEN 1 AND 500))\n    THEN RETURN false; END IF;\n  SELECT partner.* INTO p FROM partners_lm_temp partner JOIN lm_payout_requests pay ON pay.partner_id=partner.id\n    WHERE pay.request_id=request AND partner.is_current FOR UPDATE OF partner;\n  IF NOT FOUND THEN RETURN false; END IF;\n  SELECT * INTO r FROM lm_payout_requests WHERE request_id=request\n    AND status=CASE action WHEN 'bank_declined' THEN 'APPROVED_BY_ADMIN' ELSE 'REQUESTED' END FOR UPDATE;\n  IF NOT FOUND THEN RETURN false; END IF;\n  SELECT coalesce(sum(amount),0) INTO reserved FROM lm_commissions_log\n    WHERE payout_batch_id=request AND partner_id=p.id AND payment_status='IN_BATCH';\n  IF r.amount_requested<>reserved THEN RAISE EXCEPTION 'lm_payout_batch_inconsistent'; END IF;\n  IF action='approve' THEN\n    UPDATE lm_payout_requests SET status='APPROVED_BY_ADMIN',reviewed_at=clock_timestamp(),reviewed_by=actor\n      WHERE request_id=request;\n    SELECT full_name INTO STRICT partner_name FROM partners_lm_active WHERE partner_id=p.id;\n    INSERT INTO lm_events(kind,tg_user_id,request_id,payload) VALUES('staff_payout_approved',p.tg_user_id,request,\n      jsonb_build_object('amount',r.amount_requested,'full_name',partner_name,'details',r.recipient_details_snapshot));\n  ELSE\n    UPDATE lm_commissions_log SET payment_status='ACCRUED',payout_batch_id=NULL\n      WHERE payout_batch_id=request AND partner_id=p.id AND payment_status='IN_BATCH';\n    UPDATE lm_payout_requests SET status='REJECTED',\n      reviewed_at=coalesce(reviewed_at,clock_timestamp()), reviewed_by=coalesce(reviewed_by,actor),\n      bank_declined_at=CASE WHEN action='bank_declined' THEN clock_timestamp() END,\n      bank_declined_by=CASE WHEN action='bank_declined' THEN actor END\n      WHERE request_id=request;\n    -- The closure was conditional on the final transfer; no payment was made.\n    IF r.is_final THEN UPDATE partners_lm_temp SET status='CONTRACTED',unblock_date=NULL WHERE id=p.id; END IF;\n    INSERT INTO lm_events(kind,tg_user_id,request_id,payload) VALUES('promo_payout_rejected',p.tg_user_id,request,\n      jsonb_build_object('reason',trim(reason_text),'amount',reserved,'is_final',r.is_final));\n  END IF;\n  RETURN true;\nEND $function$\n"
     },
     {
       "name": "lm_erase",
@@ -21549,6 +21549,30 @@
       "columns_from": null,
       "columns_to": null,
       "expression": "amount_requested >= 0::numeric"
+    },
+    {
+      "table_name": "lm_payout_requests",
+      "name": "lm_payout_requests_bank_decline_check",
+      "kind": "c",
+      "definition": "CHECK ((bank_declined_at IS NULL) = (bank_declined_by IS NULL) AND (bank_declined_at IS NULL OR status = 'REJECTED'::text AND reviewed_at IS NOT NULL AND bank_declined_at >= reviewed_at))",
+      "validated": true,
+      "deferrable": false,
+      "initially_deferred": false,
+      "columns_from": null,
+      "columns_to": null,
+      "expression": "(bank_declined_at IS NULL) = (bank_declined_by IS NULL) AND (bank_declined_at IS NULL OR status = 'REJECTED'::text AND reviewed_at IS NOT NULL AND bank_declined_at >= reviewed_at)"
+    },
+    {
+      "table_name": "lm_payout_requests",
+      "name": "lm_payout_requests_bank_declined_by_check",
+      "kind": "c",
+      "definition": "CHECK (bank_declined_by > 0)",
+      "validated": true,
+      "deferrable": false,
+      "initially_deferred": false,
+      "columns_from": null,
+      "columns_to": null,
+      "expression": "bank_declined_by > 0"
     },
     {
       "table_name": "lm_payout_requests",

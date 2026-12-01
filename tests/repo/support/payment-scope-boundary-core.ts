@@ -1549,19 +1549,19 @@ const approvedDependencySpecifiers = new Map([
 const approvedMigrationHashes = new Map([
   [
     "packages/db/migrations/0095_lead_manager_payout_review.sql",
-    "c6ee7d02fdccfae5e1bfeea6788617674d72d40bb61bfb2b1ffeb81b41762eb3",
+    "f39dae0c35f64a524978cbaa03780fdb2547823ce4a00e6998ab7bb2ec537604",
   ],
   [
     "packages/db/migrations/meta/0095_snapshot.json",
-    "6b5a46d120755e96a6f08d37ea271780216099adf1dfef7974d4039317a457b2",
+    "e552ddb073e2de5f9c7ee0e5cebecddaf2ab348a4b3f56f8604fff1e286a6b44",
   ],
   [
     "packages/db/migrations/state/0095_manifest.json",
-    "4569c8aeca56db4e08284c2d192f7bae21fd00defaeec40032f32b4bcf5a9584",
+    "e1046b8760f80c592bac5ea186cba415ec8df8590136cd096ab0ede3c78086c9",
   ],
   [
     "packages/db/migrations/state/0095_sql_objects.json",
-    "9141059bdce97c4258c2b838d86369ed50b65d182abef60d00866a15349c1c3f",
+    "048a81819fd3d822a6519a6fd20b76d44dbc8af760ff493ba1b039de0d90a0d5",
   ],
   [
     "packages/db/migrations/0094_lead_manager_accrual_notice.sql",
@@ -3981,8 +3981,8 @@ export function isApprovedLargeScopeArtifact(
   read: () => string,
 ): boolean {
   const approvedSizes = new Map<string, number>([
-    ["packages/db/migrations/meta/0095_snapshot.json", 1240634],
-    ["packages/db/migrations/state/0095_sql_objects.json", 1957213],
+    ["packages/db/migrations/meta/0095_snapshot.json", 1241475],
+    ["packages/db/migrations/state/0095_sql_objects.json", 1958476],
     ["packages/db/migrations/meta/0094_snapshot.json", 1239668],
     ["packages/db/migrations/state/0094_sql_objects.json", 1952949],
     ["packages/db/migrations/meta/0093_snapshot.json", 1239143],

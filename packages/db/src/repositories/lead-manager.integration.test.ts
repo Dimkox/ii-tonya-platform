@@ -249,10 +249,11 @@ it("credits live residency once, reserves each payout once, closes after final p
     id: string,
     action: "approve" | "reject" | "bank_declined",
     reason: string | null = null,
+    reviewer = 9002,
   ) =>
     (
       await db.execute<{ ok: boolean }>(
-        sql`select lm_decide_payout(${id}::uuid,${action},${reason},9002) ok`,
+        sql`select lm_decide_payout(${id}::uuid,${action},${reason},${reviewer}::bigint) ok`,
       )
     ).rows[0]!.ok;
   expect(await paid(batch)).toBe(false); // request or reservation alone cannot attest a transfer
@@ -263,11 +264,28 @@ it("credits live residency once, reserves each payout once, closes after final p
   const declined = (await payout(false))!;
   expect(await review(declined, "bank_declined", "Нет перевода")).toBe(false);
   expect(await review(declined, "approve")).toBe(true);
+  const approval = (
+    await db.execute(
+      sql`select reviewed_at::text as at, reviewed_by::text as actor from lm_payout_requests where request_id=${declined}::uuid`,
+    )
+  ).rows[0]!;
+
   expect(await review(declined, "bank_declined", "")).toBe(false);
-  expect(await review(declined, "bank_declined", "Банк отклонил перевод")).toBe(
-    true,
-  );
+  expect(
+    await review(declined, "bank_declined", "Банк отклонил перевод", 9003),
+  ).toBe(true);
   expect(await review(declined, "bank_declined", "Повтор")).toBe(false);
+  const payoutAudit = (
+    await db.execute(
+      sql`select reviewed_at::text as at, reviewed_by::text as actor, bank_declined_by::text as bank_actor, bank_declined_at >= reviewed_at as chronological from lm_payout_requests where request_id=${declined}::uuid`,
+    )
+  ).rows[0];
+  expect(payoutAudit).toEqual({
+    ...approval,
+    actor: "9002",
+    bank_actor: "9003",
+    chronological: true,
+  });
   expect(await paid(declined)).toBe(false);
   expect((await profile()).available).toBe(10000);
   const retry = (await payout(false))!;
