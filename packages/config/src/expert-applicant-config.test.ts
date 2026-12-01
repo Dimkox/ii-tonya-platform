@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { expect, it } from "vitest";
 import { loadEnv } from "./env.js";
 import { assertExpertApplicantConfig } from "./expert-applicant-config.js";
@@ -10,7 +11,7 @@ const enabled = {
   EXPERT_APPLICANT_ENABLED: "true",
   EXPERT_PROMO_TELEGRAM_BOT_ID: "123456",
   EXPERT_PROMO_TELEGRAM_BOT_KEY: "promo-v1",
-  EXPERT_PROMO_TELEGRAM_WEBHOOK_SECRET: "synthetic_promo_secret_1234567890",
+  EXPERT_PROMO_TELEGRAM_WEBHOOK_SECRET: randomBytes(24).toString("hex"),
   EXPERT_PROMO_MESSAGING_CONSENT_POLICY_VERSION: "policy-v1",
 };
 it("defaults applicant ingress off", () => {
@@ -105,4 +106,26 @@ it("keeps verification form default-off and requires dedicated applicant configu
   expect(() =>
     loadEnv({ ...enabled, EXPERT_VERIFICATION_FORM_ENABLED: "1" }),
   ).toThrow("resident_verification_configuration_required");
+});
+
+it("enables the LM branch only with an explicit switch and an optional HTTPS contract", () => {
+  const url = "https://ii-tonya.ru/assets/templates/lm_contract_draft.pdf";
+  expect(
+    loadEnv({
+      ...enabled,
+      WAITLIST_LM_ENABLED: "true",
+      WAITLIST_LM_CONTRACT_URL: url,
+    }).expertApplicant,
+  ).toMatchObject({
+    waitlistLmEnabled: true,
+    waitlistLmContractUrl: url,
+  });
+  expect(() => loadEnv({ ...enabled, WAITLIST_LM_ENABLED: "oops" })).toThrow();
+  expect(() =>
+    loadEnv({
+      ...enabled,
+      WAITLIST_LM_ENABLED: "true",
+      WAITLIST_LM_CONTRACT_URL: "http://example.org/form.pdf",
+    }),
+  ).toThrow();
 });

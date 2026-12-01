@@ -188,7 +188,7 @@ describe("MVP schema", () => {
       where table_schema = 'public' order by table_name
     `);
     const names = rows.rows.map((row) => row.table_name);
-    // Literal union inventory verified against the PostgreSQL-derived0084 state.
+    // Exact public table and view inventory through migration 0093.
     expect(names).toEqual([
       "admin_approvals",
       "admin_case_actions",
@@ -385,6 +385,14 @@ describe("MVP schema", () => {
       "integration_inbox",
       "integration_outbox",
       "lifecycle_jobs",
+      "lm_attributions",
+      "lm_commissions_log",
+      "lm_contract_requests",
+      "lm_events",
+      "lm_payout_requests",
+      "lm_promo_dialogs",
+      "lm_promo_updates",
+      "lm_verified_commission_sources",
       "message_events",
       "message_ledger_entries",
       "message_packages",
@@ -396,6 +404,8 @@ describe("MVP schema", () => {
       "partner_command_receipts",
       "partner_shadow_quotes",
       "partner_tariff_policy_versions",
+      "partners_lm_active",
+      "partners_lm_temp",
       "payer_receipt_contacts",
       "payer_receipt_order_bindings",
       "planerka_account_requests",

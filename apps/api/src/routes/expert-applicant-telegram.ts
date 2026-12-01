@@ -3,7 +3,9 @@ import { createWindowedRateLimiter } from "../rate-limit.js";
 import { timingSafeEqual } from "node:crypto";
 import type { FastifyPluginAsync } from "fastify";
 import type { ExpertApplicantService } from "@ii-tonya/application";
+import type { LmInput, LmResult } from "../lm-promo-dialog.js";
 export interface ExpertApplicantTelegramCapability {
+  leadManager?: (input: LmInput) => Promise<LmResult | null>;
   verificationFormEnabled?: boolean;
   separatedSalesEnabled?: boolean;
   earlyBirdEnabled?: boolean;
@@ -71,6 +73,7 @@ export const expertApplicantTelegramRoutes: FastifyPluginAsync<{
       let callbackData: string | undefined;
       let media: ResidentDocument | undefined;
       let correction: string | undefined;
+      let residentMediaDisabled = false;
       if (
         !body ||
         !Number.isSafeInteger(body.update_id) ||
@@ -95,6 +98,7 @@ export const expertApplicantTelegramRoutes: FastifyPluginAsync<{
           !(
             callback.data.startsWith("rv:") ||
             callback.data.startsWith("wl:") ||
+            (c.leadManager !== undefined && callback.data.startsWith("lm:")) ||
             (c.separatedSalesEnabled === true &&
               callback.data === "st:current") ||
             (c.separatedSalesEnabled && /^(ss|sb):/u.test(callback.data)) ||
@@ -130,9 +134,7 @@ export const expertApplicantTelegramRoutes: FastifyPluginAsync<{
           }
           text = message.text;
         } else {
-          if (!c.verificationFormEnabled)
-            correction =
-              "Форма временно недоступна. Сохранённые ответы не изменены.";
+          if (!c.verificationFormEnabled) residentMediaDisabled = true;
           const photo = message?.photo;
           if (
             photo !== undefined &&
@@ -219,16 +221,6 @@ export const expertApplicantTelegramRoutes: FastifyPluginAsync<{
           // The next message is the webhook response. A missed spinner ack must not drop it.
         }
       };
-      if (correction) {
-        await acknowledge();
-        return {
-          method: "sendMessage",
-          chat_id: chatId,
-          text: correction,
-          protect_content: true,
-          reply_markup: { remove_keyboard: true },
-        };
-      }
       try {
         const rawName =
           typeof from?.first_name === "string" ? from.first_name.trim() : "";
@@ -238,7 +230,7 @@ export const expertApplicantTelegramRoutes: FastifyPluginAsync<{
           !/[\p{Cc}\p{Cf}]/u.test(rawName)
             ? rawName
             : undefined;
-        const result = await c.service.handle({
+        const input = {
           botId: c.botId,
           botKey: c.botKey,
           telegramUserId: userId,
@@ -248,7 +240,45 @@ export const expertApplicantTelegramRoutes: FastifyPluginAsync<{
           ...(callbackData === undefined ? {} : { callbackData }),
           ...(firstName === undefined ? {} : { firstName }),
           ...(media === undefined ? {} : { media }),
-        });
+        };
+        // A disabled resident form must not disable signed LM contract uploads.
+        if (c.leadManager && !correction) {
+          const result = await c.leadManager(input);
+          if (result?.kind === "continue") input.text = result.text;
+          else if (result) {
+            await acknowledge();
+            if (result.kind === "duplicate")
+              return { accepted: true, duplicate: true };
+            const common = {
+              chat_id: chatId,
+              protect_content: result.kind !== "document",
+              reply_markup: result.buttons.length
+                ? { inline_keyboard: result.buttons }
+                : { remove_keyboard: true },
+            };
+            return result.kind === "document"
+              ? {
+                  ...common,
+                  method: "sendDocument",
+                  document: result.document,
+                  caption: result.caption,
+                }
+              : { ...common, method: "sendMessage", text: result.text };
+          }
+        }
+        if (correction || residentMediaDisabled) {
+          await acknowledge();
+          return {
+            method: "sendMessage",
+            chat_id: chatId,
+            text:
+              correction ??
+              "Форма временно недоступна. Сохранённые ответы не изменены.",
+            protect_content: true,
+            reply_markup: { remove_keyboard: true },
+          };
+        }
+        const result = await c.service.handle(input);
         if (result.status === "duplicate") {
           await acknowledge();
           return { accepted: true, duplicate: true };

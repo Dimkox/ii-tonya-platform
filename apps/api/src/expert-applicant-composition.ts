@@ -1,3 +1,4 @@
+import { createLmPromo } from "./lm-promo.js";
 import { createEarlyBirdReadOnlyStatus } from "./expert-early-bird-readonly-status.js";
 import { isInitializedEarlyBirdGatewayService } from "./expert-early-bird-runtime-composition.js";
 import type { PayerReceiptVault } from "@ii-tonya/integrations";
@@ -88,6 +89,9 @@ export function createExpertApplicantComposition(
     ? new PostgresResidentPrivateJobsRepository(db, scope)
     : undefined;
   return {
+    ...(scope.waitlistLmEnabled
+      ? { leadManager: createLmPromo(db, scope.waitlistLmContractUrl) }
+      : {}),
     separatedSalesEnabled: config.features.expertSeparatedSales === true,
     earlyBirdEnabled:
       config.features.expertSeparatedSales === true &&

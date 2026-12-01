@@ -55,7 +55,7 @@ describe("B1 schema/migration parity", () => {
         breakpoints: true,
       },
     ]);
-    expect(journal.entries.slice(-6)).toEqual([
+    expect(journal.entries.slice(-7)).toEqual([
       {
         idx: 87,
         version: "7",
@@ -96,6 +96,13 @@ describe("B1 schema/migration parity", () => {
         version: "7",
         when: 1793152800023,
         tag: "0092_expert_promo_reminder_receipt",
+        breakpoints: true,
+      },
+      {
+        idx: 93,
+        version: "7",
+        when: 1793152800024,
+        tag: "0093_lead_manager",
         breakpoints: true,
       },
     ]);

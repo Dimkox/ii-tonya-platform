@@ -1089,6 +1089,11 @@ export class PostgresPrivacyRepository implements PrivacyRepository {
         await tx.execute(
           sql`update expert_onboarding_payment_operations op set status='cancelled' where user_id=${command.targetUserId}::uuid and status in ('created','pending','unknown_outcome') and not exists(select 1 from public_expert_payment_requests r where r.legacy_operation_id=op.id and r.state<>'abandoned')`,
         );
+        // Resolve the private Telegram subject before the channel mapping is erased.
+        await tx.execute(sql`select lm_erase(c.external_id::bigint,c.bot_key)
+          from channel_identities c where c.user_id=${command.targetUserId}::uuid
+          and c.provider='telegram' and c.external_chat_id=c.external_id and c.bot_key is not null
+          and c.external_id ~ '^[1-9][0-9]{0,15}$'`);
         // Promo acquisition has no financial retention authority. Remove queued
         // sends, pending enrollment and direct identity digests; keep only inactive
         // UUID ownership tombstones so an erased inviter can never be reassigned.

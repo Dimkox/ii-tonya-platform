@@ -47,3 +47,13 @@ Selarti response ingress widened a status union earlier in `apps/api/src/app.ts`
 The three reviewed sinks stayed `reply.send(response.rawPayload)` at lines
 877, 899, and 921. Only the file sha256 changed. No rule, ignore, or
 suppression changed.
+
+## 2026-12-01 guest release
+
+Registering the optional lead-manager staff plugin added four lines above the
+three reviewed admin proxy responses in `apps/api/src/app.ts`. The inventory,
+late-payment and admin-action responses now call `reply.send(response.rawPayload)`
+at lines 881, 903 and 925. Each forwards the status, headers and payload from
+the same inner Fastify handler. The inner JSON response producers in
+`routes/admin.ts` and `expert-referral-admin.ts` are unchanged. The review
+manifest pins the updated source digest and these three locations.

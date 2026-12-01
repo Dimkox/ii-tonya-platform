@@ -1,3 +1,4 @@
+import { lmStaffRoutes, type LmStaffCapability } from "./routes/lm-staff.js";
 import { assertIntegrationBoundaries } from "./integration-boundaries.js";
 import { residentLifecycleRoutes } from "./routes/resident-lifecycle.js";
 import {
@@ -142,6 +143,7 @@ type ClientSessionRevocation = {
   ): Promise<{ readonly kind: "revoked" } | { readonly kind: "denied" }>;
 };
 export interface AppDependencies {
+  lmStaff?: LmStaffCapability;
   expertManagerTelegram?: ExpertManagerTelegramCapability;
   clientAccountQueries?: ClientBotAccountCapability;
   expertResidencyLifecycle?: ExpertResidencyLifecycleCapability;
@@ -738,6 +740,8 @@ export async function buildApp(
       if (managerTimer) clearInterval(managerTimer);
     });
   }
+  if (deps.lmStaff)
+    await app.register(lmStaffRoutes, { capability: deps.lmStaff });
   await app.register(expertManagerTelegramRoutes, {
     ...(deps.expertManagerTelegram
       ? { capability: deps.expertManagerTelegram }

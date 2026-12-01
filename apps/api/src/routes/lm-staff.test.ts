@@ -1,0 +1,117 @@
+import { randomBytes } from "node:crypto";
+import Fastify from "fastify";
+import { describe, expect, it, vi } from "vitest";
+import { lmStaffRoutes } from "./lm-staff.js";
+
+const secret = randomBytes(24).toString("hex");
+const requestId = "4be78837-10ab-43f4-93ca-3f8652423698";
+const chat = { type: "supergroup", id: -1001 };
+
+async function setup() {
+  const app = Fastify();
+  const decide = vi.fn(async () => true);
+  const markPaid = vi.fn(async () => true);
+  const capability = {
+    staffBotId: "12345",
+    chatId: "-1001",
+    managerIds: new Set(["456"]),
+    webhookSecret: secret,
+    decide,
+    markPaid,
+    drain: async () => {},
+  };
+  await app.register(lmStaffRoutes, { capability });
+  const inject = (body: object, key = secret) =>
+    app.inject({
+      method: "POST",
+      url: "/v1/webhooks/telegram/lm-staff",
+      headers: { "x-telegram-bot-api-secret-token": key },
+      payload: { update_id: 3, ...body },
+    });
+  const callback = (action: string, user = 456, group = -1001) => ({
+    callback_query: {
+      id: "q",
+      from: { id: user, is_bot: false },
+      data: "lm:" + action + ":" + requestId,
+      message: {
+        from: { id: 12345, is_bot: true },
+        chat: { ...chat, id: group },
+        reply_markup: {
+          inline_keyboard: [
+            [{ callback_data: "lm:" + action + ":" + requestId }],
+          ],
+        },
+      },
+    },
+  });
+  return { app, decide, markPaid, inject, callback };
+}
+describe("LM staff decisions", () => {
+  it("authenticates webhook, assigned staff and group before deciding", async () => {
+    const s = await setup();
+    try {
+      expect((await s.inject(s.callback("approve"), "wrong")).statusCode).toBe(
+        401,
+      );
+      const forged = s.callback("approve");
+      forged.callback_query.message.reply_markup.inline_keyboard = [
+        [{ callback_data: "lm:paid:" + requestId }],
+      ];
+      await s.inject(forged);
+      await s.inject(s.callback("approve", 123));
+      await s.inject(s.callback("approve", 456, -99));
+      expect(s.decide).not.toHaveBeenCalled();
+      await s.inject(s.callback("approve"));
+      expect(s.decide).toHaveBeenCalledWith(requestId, "approve", "", "456");
+    } finally {
+      await s.app.close();
+    }
+  });
+  it("only accepts rejection reasons as replies to this bot's prompt for that manager", async () => {
+    const s = await setup();
+    try {
+      const result = await s.inject(s.callback("reject"));
+      const prompt = result.json().text;
+      expect(prompt).toContain(requestId);
+      const message = {
+        text: "Нужна подпись",
+        from: { id: 456 },
+        chat,
+        reply_to_message: { from: { id: 12345, is_bot: true }, text: prompt },
+      };
+      await s.inject({
+        message: {
+          ...message,
+          reply_to_message: {
+            ...message.reply_to_message,
+            from: { id: 55555, is_bot: true },
+          },
+        },
+      });
+      expect(s.decide).not.toHaveBeenCalled();
+      await s.inject({ message });
+      expect(s.decide).toHaveBeenCalledWith(
+        requestId,
+        "reject",
+        "Нужна подпись",
+        "456",
+      );
+    } finally {
+      await s.app.close();
+    }
+  });
+  it("marks the exact payout after staff confirmation", async () => {
+    const s = await setup();
+    try {
+      const result = await s.inject(s.callback("paid"));
+      expect(
+        result.json().reply_markup.inline_keyboard[0][0].callback_data,
+      ).toBe("lm:confirm_paid:" + requestId);
+      expect(s.markPaid).not.toHaveBeenCalled();
+      await s.inject(s.callback("confirm_paid"));
+      expect(s.markPaid).toHaveBeenCalledWith(requestId, "456");
+    } finally {
+      await s.app.close();
+    }
+  });
+});

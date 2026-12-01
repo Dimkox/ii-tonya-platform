@@ -1,5 +1,5 @@
 import { verifyExpertOfferProfile } from "../../packages/db/src/repositories/expert-offer-v2.js";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { loadEnv } from "../../packages/config/src/index.js";
@@ -79,7 +79,7 @@ const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 const work = { botId: "818181", botKey: "card-work-fixture" };
 const promoScope = { botId: "717171", botKey: "card-promo-fixture" };
-const secret = "synthetic_card_webhook_secret_123456789";
+const secret = randomBytes(32).toString("hex");
 const publicCard = {
   displayName: "Мария",
   profession: "Психолог",
@@ -716,8 +716,7 @@ function lifecycleConfig(delivery = false, checkout = false) {
     TELEGRAM_WEBHOOK_SECRET: secret,
     ...(delivery
       ? {
-          EXPERT_TELEGRAM_BOT_TOKEN:
-            "818181:synthetic_lifecycle_transport_token_1234567890",
+          EXPERT_TELEGRAM_BOT_TOKEN: `${work.botId}:${randomBytes(24).toString("hex")}`,
         }
       : {}),
   });
@@ -1085,17 +1084,19 @@ async function configuredRenewalActor() {
       }),
   };
 }
-async function waitForSubjectWaiters(count: number) {
-  for (let attempt = 0; attempt < 40; attempt++) {
-    const waiting = Number(
-      (
-        await database.db.execute(
-          sql`select count(*)::int n from pg_stat_activity where datname=current_database() and pid<>pg_backend_pid() and wait_event_type='Lock' and query like '%pg_advisory_xact_lock%'`,
-        )
-      ).rows[0]?.n,
-    );
-    if (waiting >= count) return;
-  }
+async function waitForSubjectWaiters(blockerPid: number, count: number) {
+  const deadline = performance.now() + 5_000;
+  do {
+    const waiting = await database.db.execute<{ n: number }>(sql`
+      select count(distinct waiter.pid)::int as n
+      from pg_locks holder join pg_locks waiter
+        using (locktype, database, classid, objid, objsubid)
+      where holder.pid=${blockerPid}::integer and holder.locktype='advisory'
+        and holder.granted and not waiter.granted
+    `);
+    if (waiting.rows[0]!.n >= count) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  } while (performance.now() < deadline);
   throw new Error("fixture_subject_lock_wait_not_observed");
 }
 /** Authorized synthetic calendar state only: no paid intervals or audit history are rewritten. */
@@ -1902,9 +1903,10 @@ describe("Phase1 residency lifecycle real calendar and canonical renewal (PG17.5
         fixture.paid();
         const recoveryPayload = workUpdate(f.workScope, "/renewal_invoice");
         await database.db.transaction(async (tx) => {
-          await tx.execute(
-            sql`select pg_advisory_xact_lock(hashtextextended(${f.userId}::uuid::text,0))`,
+          const lock = await tx.execute<{ pid: number }>(
+            sql`select pg_backend_pid() as pid, pg_advisory_xact_lock(hashtextextended(${f.userId}::uuid::text,0))`,
           );
+          const blockerPid = lock.rows[0]!.pid;
           const recovery = sendWork(app, recoveryPayload);
           const observedRecovery = recovery.then(
             (value) => ({ status: "fulfilled" as const, value }),
@@ -1914,7 +1916,7 @@ describe("Phase1 residency lifecycle real calendar and canonical renewal (PG17.5
             }),
           );
           concurrent = Promise.all([observedRecovery]);
-          await waitForSubjectWaiters(1);
+          await waitForSubjectWaiters(blockerPid, 1);
           const notification = fixture.notify();
           const observedNotification = notification.then(
             (value) => ({ status: "fulfilled" as const, value }),
@@ -1924,7 +1926,7 @@ describe("Phase1 residency lifecycle real calendar and canonical renewal (PG17.5
             }),
           );
           concurrent = Promise.all([observedRecovery, observedNotification]);
-          await waitForSubjectWaiters(2);
+          await waitForSubjectWaiters(blockerPid, 2);
         });
         const outcomes = await concurrent;
         expect(outcomes).toHaveLength(2);
