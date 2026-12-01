@@ -28,6 +28,38 @@ beforeEach(() => {
   ]);
 });
 
+it("restarts the guest runtime only on the exact accrual-notice migration", async () => {
+  const expected = Array.from({ length: 94 }, (_, i) => ({
+    hash: "migration-" + i,
+    folderMillis: i,
+  }));
+  readMigrationFiles.mockReturnValue(expected);
+  const history = expected.map(({ hash, folderMillis }) => ({
+    hash,
+    created_at: String(folderMillis),
+  }));
+  const notice = {
+    hash: "3749a4151b465713883b7258f9b00e997ffd01edb0c109bac56978c28d79ea85",
+    created_at: "1793152800025",
+  };
+  await migrateDb(database(true, true, [...history, notice]).db, "migrations");
+  expect(migrate).not.toHaveBeenCalled();
+  for (const rows of [
+    [...history, { ...notice, hash: "unknown" }],
+    [...history, { ...notice, created_at: "1793152800026" }],
+    [...history, notice, notice],
+    [history[1]!, ...history.slice(1), notice],
+  ]) {
+    await expect(
+      migrateDb(database(true, true, rows).db, "migrations"),
+    ).rejects.toThrow("migration_history_reconciliation_required");
+  }
+  await expect(
+    migrateDb(database(true, false, [...history, notice]).db, "migrations"),
+  ).rejects.toThrow("migration_history_reconciliation_required");
+  expect(migrate).not.toHaveBeenCalled();
+});
+
 describe("migration history reconciliation fence", () => {
   it("allows a fresh database and a compatible tip prefix", async () => {
     await migrateDb(database(false, false).db, "migrations");
