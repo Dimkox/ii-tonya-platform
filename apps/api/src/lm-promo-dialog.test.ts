@@ -227,6 +227,11 @@ it("offers separate shareable invitations carrying this partner's code", async (
     expect(reply.text).toContain(
       "https://t.me/ii_tonya_expert_promo_bot?start=" + code,
     );
+    const channel = "https://t.me/ii_tonya_experts_promo";
+    expect(reply.text).toContain(channel);
+    expect(reply.text.indexOf(channel)).toBeLessThan(
+      reply.text.indexOf("?start="),
+    );
     expect(reply.text.length).toBeLessThanOrEqual(256);
     expect(reply.buttons.flat()).toContainEqual({
       text: "Скопировать текст",

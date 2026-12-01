@@ -11,7 +11,9 @@ interface LmStaffDestinations {
   chatId: string;
 }
 
-export type LmDestinations = { promoToken: string } | LmStaffDestinations;
+export type LmDestinations = ({ promoToken: string } | LmStaffDestinations) & {
+  contractAvailable?: boolean;
+};
 
 const fileLimit = 20 * 1024 * 1024;
 type BotResult = {
@@ -234,10 +236,27 @@ export async function deliverLmEvent(
     case "promo_paid":
       text = "💸 Выплата произведена. Остаток на счёте: " + p.balance + " ₽.";
       break;
-    case "promo_accrued":
-      text = "Приглашённый вами резидент оплатил тариф. Вам начислено 1 000 ₽.";
-      keyboard = { inline_keyboard: [[button("Мои результаты", "lm:stats")]] };
+    case "promo_accrued": {
+      const firstGuestPayment =
+        p.first_payment === true && p.status === "ACTIVE_GUEST";
+      text =
+        p.first_payment === true
+          ? "🎉 Первый резидент по вашей рекомендации оплатил участие! Вам начислено 1 000 ₽."
+          : "Приглашённый вами резидент оплатил тариф. Вам начислено 1 000 ₽.";
+      if (firstGuestPayment)
+        text += d.contractAvailable
+          ? " Хотите оформить договор для будущих выплат?"
+          : " Баланс продолжит расти. Когда откроется оформление договоров, подать заявку можно будет в кабинете партнёра.";
+      keyboard = {
+        inline_keyboard: [
+          ...(firstGuestPayment && d.contractAvailable
+            ? [[button("Оформить договор", "lm:contract")]]
+            : []),
+          [button("Мои результаты", "lm:stats")],
+        ],
+      };
       break;
+    }
     case "promo_threshold":
       text = "🎉 Достигнут порог выплаты! На счёте " + p.balance + " ₽.";
       keyboard = {
