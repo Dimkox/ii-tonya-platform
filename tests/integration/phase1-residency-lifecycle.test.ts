@@ -1,5 +1,5 @@
 import { verifyExpertOfferProfile } from "../../packages/db/src/repositories/expert-offer-v2.js";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { loadEnv } from "../../packages/config/src/index.js";
@@ -79,7 +79,7 @@ const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 const work = { botId: "818181", botKey: "card-work-fixture" };
 const promoScope = { botId: "717171", botKey: "card-promo-fixture" };
-const secret = "synthetic_card_webhook_secret_123456789";
+const secret = randomBytes(32).toString("hex");
 const publicCard = {
   displayName: "Мария",
   profession: "Психолог",
@@ -716,8 +716,7 @@ function lifecycleConfig(delivery = false, checkout = false) {
     TELEGRAM_WEBHOOK_SECRET: secret,
     ...(delivery
       ? {
-          EXPERT_TELEGRAM_BOT_TOKEN:
-            "818181:synthetic_lifecycle_transport_token_1234567890",
+          EXPERT_TELEGRAM_BOT_TOKEN: `${work.botId}:${randomBytes(24).toString("hex")}`,
         }
       : {}),
   });
