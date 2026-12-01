@@ -100,6 +100,52 @@ describe("LM staff decisions", () => {
       await s.app.close();
     }
   });
+  it("ignores malformed Telegram fields without issuing decisions", async () => {
+    const s = await setup();
+    try {
+      const cb = s.callback("approve").callback_query;
+      const prompt = (await s.inject(s.callback("reject"))).json().text;
+      const message = {
+        chat,
+        from: { id: 456 },
+        text: "Нужна подпись",
+        reply_to_message: { from: { id: 12345, is_bot: true }, text: prompt },
+      };
+      for (const update of [
+        {
+          callback_query: {
+            ...cb,
+            data: 4,
+            message: {
+              ...cb.message,
+              reply_markup: { inline_keyboard: [[{ callback_data: 4 }]] },
+            },
+          },
+        },
+        {
+          callback_query: {
+            ...cb,
+            message: { ...cb.message, reply_markup: { inline_keyboard: {} } },
+          },
+        },
+        {
+          message: {
+            ...message,
+            reply_to_message: { ...message.reply_to_message, text: {} },
+          },
+        },
+        { message: { ...message, text: 5 } },
+      ]) {
+        const response = await s.inject(update);
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toEqual({ ok: true });
+      }
+      expect(s.decide).not.toHaveBeenCalled();
+      expect(s.markPaid).not.toHaveBeenCalled();
+    } finally {
+      await s.app.close();
+    }
+  });
   it("marks the exact payout after staff confirmation", async () => {
     const s = await setup();
     try {

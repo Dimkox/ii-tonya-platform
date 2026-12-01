@@ -128,8 +128,9 @@ export const lmStaffRoutes: FastifyPluginAsync<{
         )
           return { ok: true };
         if (
-          !cb.data ||
-          !message.reply_markup?.inline_keyboard?.some(
+          typeof cb.data !== "string" ||
+          !Array.isArray(message.reply_markup?.inline_keyboard) ||
+          !message.reply_markup.inline_keyboard.some(
             (row) =>
               Array.isArray(row) &&
               row.some((button) => button?.callback_data === cb.data),
@@ -182,12 +183,14 @@ export const lmStaffRoutes: FastifyPluginAsync<{
       const parent = message.reply_to_message;
       if (
         String(parent?.from?.id) !== c.staffBotId ||
-        parent?.from?.is_bot !== true
+        parent?.from?.is_bot !== true ||
+        typeof parent.text !== "string" ||
+        typeof message.text !== "string"
       )
         return { ok: true };
-      const match = (parent.text ?? "").match(promptPattern);
+      const match = parent.text.match(promptPattern);
       if (!match || match[3] !== actorId || !match[2]) return { ok: true };
-      const reason = message.text?.trim();
+      const reason = message.text.trim();
       if (!reason || reason.length > 500)
         return say("Ответьте на исходный запрос текстом от 1 до 500 символов.");
       return done(
