@@ -42,6 +42,23 @@ export async function migrateDb(
     const applied = await db.execute<{ hash: string; created_at: string }>(sql`
       select hash, created_at::text from drizzle.__drizzle_migrations order by id
     `);
+    // The guest runtime can resume on the reviewed accrual-notice schema.
+    // Match the complete journal before returning without replaying any SQL.
+    const notice = applied.rows[94];
+    if (
+      presence.rows[0]?.existing &&
+      expected.length === 94 &&
+      applied.rows.length === 95 &&
+      notice?.hash ===
+        "3749a4151b465713883b7258f9b00e997ffd01edb0c109bac56978c28d79ea85" &&
+      notice.created_at === "1793152800025" &&
+      expected.every(
+        (migration, i) =>
+          applied.rows[i]?.hash === migration.hash &&
+          applied.rows[i]?.created_at === String(migration.folderMillis),
+      )
+    )
+      return;
     // Both branches used indexes 0039–0041 for different SQL. Timestamp-only
     // Drizzle replay would skip required migrations on the old main lineage.
     // Require an exact prefix of the deployed RC history before touching SQL;
