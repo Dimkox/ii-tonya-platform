@@ -106,6 +106,13 @@ it("reconstructs lifecycle75 from SQL with owned deferred delivery authority and
       tag: "0094_lead_manager_accrual_notice",
       breakpoints: true,
     },
+    {
+      idx: 95,
+      version: "7",
+      when: 1793152800026,
+      tag: "0095_lead_manager_payout_review",
+      breakpoints: true,
+    },
   ]);
   expect(journal.at(-1).when).toBeGreaterThan(journal.at(-2).when);
 });

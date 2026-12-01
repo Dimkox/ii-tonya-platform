@@ -18,6 +18,8 @@ async function setup() {
     webhookSecret: secret,
     decide,
     markPaid,
+    decidePayout: vi.fn(async () => true),
+    payoutStatus: vi.fn(async () => "APPROVED_BY_ADMIN"),
     drain: async () => {},
   };
   await app.register(lmStaffRoutes, { capability });
@@ -44,7 +46,15 @@ async function setup() {
       },
     },
   });
-  return { app, decide, markPaid, inject, callback };
+  return {
+    app,
+    decide,
+    markPaid,
+    inject,
+    callback,
+    decidePayout: capability.decidePayout,
+    payoutStatus: capability.payoutStatus,
+  };
 }
 describe("LM staff decisions", () => {
   it("authenticates webhook, assigned staff and group before deciding", async () => {
@@ -141,6 +151,45 @@ describe("LM staff decisions", () => {
         expect(response.json()).toEqual({ ok: true });
       }
       expect(s.decide).not.toHaveBeenCalled();
+      expect(s.markPaid).not.toHaveBeenCalled();
+    } finally {
+      await s.app.close();
+    }
+  });
+  it("requires review on historic transfer buttons and binds rejection to its reviewer", async () => {
+    const s = await setup();
+    try {
+      s.payoutStatus.mockResolvedValue("REQUESTED");
+      const legacy = (await s.inject(s.callback("paid"))).json();
+      expect(legacy.reply_markup.inline_keyboard[0][0].callback_data).toBe(
+        "lm:pay_approve:" + requestId,
+      );
+      await s.inject(s.callback("pay_approve"));
+      expect(s.decidePayout).toHaveBeenCalledWith(
+        requestId,
+        "approve",
+        "",
+        "456",
+      );
+      const prompt = (await s.inject(s.callback("pay_reject"))).json();
+      const reason = {
+        chat,
+        from: { id: 456 },
+        text: "Уточните реквизиты",
+        reply_to_message: {
+          from: { id: 12345, is_bot: true },
+          text: prompt.text,
+        },
+      };
+      await s.inject({ message: { ...reason, from: { id: 789 } } });
+      expect(s.decidePayout).toHaveBeenCalledTimes(1);
+      await s.inject({ message: reason });
+      expect(s.decidePayout).toHaveBeenCalledWith(
+        requestId,
+        "reject",
+        reason.text,
+        "456",
+      );
       expect(s.markPaid).not.toHaveBeenCalled();
     } finally {
       await s.app.close();

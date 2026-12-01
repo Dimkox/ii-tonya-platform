@@ -144,6 +144,10 @@ export const SANDBOX_PAYMENT_ALLOWED_RELATIONS = new Set([
 ]);
 
 export const EXPERT_RESIDENCY_ALLOWED_MIGRATION_PATHS = new Set([
+  "packages/db/migrations/0095_lead_manager_payout_review.sql",
+  "packages/db/migrations/meta/0095_snapshot.json",
+  "packages/db/migrations/state/0095_manifest.json",
+  "packages/db/migrations/state/0095_sql_objects.json",
   "packages/db/migrations/0094_lead_manager_accrual_notice.sql",
   "packages/db/migrations/meta/0094_snapshot.json",
   "packages/db/migrations/state/0094_manifest.json",
@@ -1544,6 +1548,22 @@ const approvedDependencySpecifiers = new Map([
 ]);
 const approvedMigrationHashes = new Map([
   [
+    "packages/db/migrations/0095_lead_manager_payout_review.sql",
+    "46ecd04695661eba32302a5d239526d4c79f024f15900ee31367844f34006892",
+  ],
+  [
+    "packages/db/migrations/meta/0095_snapshot.json",
+    "4844deb3cc87e970231eaa342e876e6246696b94f027aa28f3d374462431b075",
+  ],
+  [
+    "packages/db/migrations/state/0095_manifest.json",
+    "7f0e2baac42a80f22288712e801198beb9aa17f12576f48c2e363e43d6e008bc",
+  ],
+  [
+    "packages/db/migrations/state/0095_sql_objects.json",
+    "2950427219a96afeea76b3346ac50914347a47ff49729b6c08e590c14b56f435",
+  ],
+  [
     "packages/db/migrations/0094_lead_manager_accrual_notice.sql",
     "3749a4151b465713883b7258f9b00e997ffd01edb0c109bac56978c28d79ea85",
   ],
@@ -2726,7 +2746,7 @@ const approvedMigrationHashes = new Map([
   ],
   [
     "packages/db/migrations/meta/_journal.json",
-    "0b828cdf9b8bb38876216d2f48ad6d443d57f78be04d578d9c5f146cc0a64b94",
+    "fa289b0c669db9bdeaeff5deac9c37310fce89fa4700d8e80e57fa12ad001e6c",
   ],
   [
     "packages/db/migrations/0091_expert_service_offer.sql",
@@ -3961,6 +3981,8 @@ export function isApprovedLargeScopeArtifact(
   read: () => string,
 ): boolean {
   const approvedSizes = new Map<string, number>([
+    ["packages/db/migrations/meta/0095_snapshot.json", 1240634],
+    ["packages/db/migrations/state/0095_sql_objects.json", 1957104],
     ["packages/db/migrations/meta/0094_snapshot.json", 1239668],
     ["packages/db/migrations/state/0094_sql_objects.json", 1952949],
     ["packages/db/migrations/meta/0093_snapshot.json", 1239143],

@@ -134,7 +134,10 @@ export async function deliverLmEvent(
   const staffAction = (text: string, action: string) =>
     button(
       text,
-      "lm:" + action + ":" + (e.kind === "staff_payout" ? e.request_id : e.id),
+      "lm:" +
+        action +
+        ":" +
+        (e.kind.startsWith("staff_payout") ? e.request_id : e.id),
     );
   const contractKeyboard = {
     inline_keyboard: [
@@ -195,8 +198,11 @@ export async function deliverLmEvent(
       ].join("\n");
       break;
     case "staff_payout":
+    case "staff_payout_approved":
       text = [
-        "Выплата ЛМ " + String(p.full_name ?? ""),
+        (e.kind === "staff_payout"
+          ? "Заявка на выплату ЛМ "
+          : "Одобрена выплата ЛМ ") + String(p.full_name ?? ""),
         "Заявка " + e.request_id,
         "Сумма: " + p.amount + " ₽",
         "Реквизиты: " +
@@ -207,8 +213,25 @@ export async function deliverLmEvent(
               )),
       ].join("\n");
       keyboard = {
-        inline_keyboard: [[staffAction("Отметить перевод", "paid")]],
+        inline_keyboard:
+          e.kind === "staff_payout"
+            ? [
+                [
+                  staffAction("Одобрить выплату", "pay_approve"),
+                  staffAction("Отклонить", "pay_reject"),
+                ],
+              ]
+            : [[staffAction("Отметить перевод", "paid")]],
       };
+      break;
+    case "promo_payout_rejected":
+      text =
+        "Заявка на выплату отклонена. Причина: " +
+        p.reason +
+        "\nНа балансе снова доступно " +
+        p.amount +
+        " ₽. Вы можете подать новую заявку.";
+      keyboard = { inline_keyboard: [[button("Мои результаты", "lm:stats")]] };
       break;
     case "promo_approved":
       text =

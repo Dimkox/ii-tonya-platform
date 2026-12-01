@@ -184,6 +184,8 @@ export const lmPayoutRequests = pgTable(
     requestedAt: timestamp("requested_at", { withTimezone: true })
       .notNull()
       .default(sql`clock_timestamp()`),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    reviewedBy: bigint("reviewed_by", { mode: "bigint" }),
     processedAt: timestamp("processed_at", { withTimezone: true }),
     actorTg: bigint("actor_tg", { mode: "bigint" }),
   },
@@ -198,7 +200,12 @@ export const lmPayoutRequests = pgTable(
     ),
     check(
       "lm_payout_requests_status_check",
-      sql`status = ANY (ARRAY['REQUESTED'::text, 'PAID'::text, 'ERASED_REVIEW'::text])`,
+      sql`status = ANY (ARRAY['REQUESTED'::text, 'APPROVED_BY_ADMIN'::text, 'REJECTED'::text, 'PAID'::text, 'ERASED_REVIEW'::text])`,
+    ),
+    check("lm_payout_requests_reviewed_by_check", sql`reviewed_by > 0`),
+    check(
+      "lm_payout_requests_review_check",
+      sql`(reviewed_at IS NULL) = (reviewed_by IS NULL) AND ((status <> ALL (ARRAY['APPROVED_BY_ADMIN'::text, 'REJECTED'::text])) OR reviewed_at IS NOT NULL) AND (status <> 'REQUESTED'::text OR reviewed_at IS NULL)`,
     ),
     foreignKey({
       name: "lm_payout_requests_partner_id_fkey",
@@ -211,7 +218,9 @@ export const lmPayoutRequests = pgTable(
     ),
     uniqueIndex("lm_payout_one_open")
       .on(t.partnerId)
-      .where(sql`(status = 'REQUESTED'::text)`),
+      .where(
+        sql`(status = ANY (ARRAY['REQUESTED'::text, 'APPROVED_BY_ADMIN'::text]))`,
+      ),
   ],
 );
 
@@ -298,7 +307,7 @@ export const lmEvents = pgTable(
   (t) => [
     check(
       "lm_events_kind_check",
-      sql`kind = ANY (ARRAY['staff_contract'::text, 'staff_scan'::text, 'staff_help'::text, 'staff_payout'::text, 'promo_approved'::text, 'promo_rejected'::text, 'promo_docs'::text, 'promo_paid'::text, 'promo_threshold'::text, 'promo_accrued'::text])`,
+      sql`kind = ANY (ARRAY['staff_contract'::text, 'staff_scan'::text, 'staff_help'::text, 'staff_payout'::text, 'promo_approved'::text, 'promo_rejected'::text, 'promo_docs'::text, 'promo_paid'::text, 'promo_threshold'::text, 'promo_accrued'::text, 'staff_payout_approved'::text, 'promo_payout_rejected'::text])`,
     ),
     uniqueIndex("lm_event_one_accrual_notice")
       .on(t.requestId)

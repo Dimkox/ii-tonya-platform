@@ -51,33 +51,42 @@ it("refuses an unsafe file path or excessive file size", async () => {
     expect(send).toHaveBeenCalledOnce();
   }
 });
-it("delivers private payout details only to the configured staff group", async () => {
-  const calls: RequestInit[] = [];
-  const send = vi.fn(
-    async (_url: string | URL | Request, options?: RequestInit) => {
-      if (options) calls.push(options);
-      return Response.json({ ok: true, result: { message_id: 42 } });
-    },
-  );
-  await deliverLmEvent(
-    {
-      ...event,
-      kind: "staff_payout",
-      payload: {
-        full_name: "Тест",
-        amount: "10000",
-        details: { bank: "Банк", account: "00001234" },
+it.each([
+  ["staff_payout", "pay_approve"],
+  ["staff_payout_approved", "paid"],
+])(
+  "delivers %s details only to the configured staff group",
+  async (kind, action) => {
+    const calls: RequestInit[] = [];
+    const send = vi.fn(
+      async (_url: string | URL | Request, options?: RequestInit) => {
+        if (options) calls.push(options);
+        return Response.json({ ok: true, result: { message_id: 42 } });
       },
-    },
-    destination,
-    send,
-  );
-  const sent = JSON.parse(String(calls[0]?.body));
-  expect(sent.chat_id).toBe("-1001");
-  expect(sent.text).toContain("00001234");
-  expect(sent.text).toContain("Банк");
-  expect(sent.protect_content).toBe(true);
-});
+    );
+    await deliverLmEvent(
+      {
+        ...event,
+        kind,
+        payload: {
+          full_name: "Тест",
+          amount: "10000",
+          details: { bank: "Банк", account: "00001234" },
+        },
+      },
+      destination,
+      send,
+    );
+    const sent = JSON.parse(String(calls[0]?.body));
+    expect(sent.chat_id).toBe("-1001");
+    expect(sent.text).toContain("00001234");
+    expect(sent.text).toContain("Банк");
+    expect(sent.reply_markup.inline_keyboard[0][0].callback_data).toBe(
+      "lm:" + action + ":" + event.request_id,
+    );
+    expect(sent.protect_content).toBe(true);
+  },
+);
 
 it.each([
   {

@@ -14,6 +14,13 @@ export interface LmStaffCapability {
     reason: string,
     actor: string,
   ): Promise<boolean>;
+  decidePayout(
+    id: string,
+    action: "approve" | "reject",
+    reason: string,
+    actor: string,
+  ): Promise<boolean>;
+  payoutStatus(id: string): Promise<string | undefined>;
   markPaid(id: string, actor: string): Promise<boolean>;
 }
 type User = { id?: number; is_bot?: boolean };
@@ -36,11 +43,13 @@ type Update = {
 };
 const uuid = "[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}";
 const actionPattern = new RegExp(
-  "^lm:(approve|reject|request_docs|paid|confirm_paid):(" + uuid + ")$",
+  "^lm:(approve|reject|request_docs|pay_approve|pay_reject|paid|confirm_paid):(" +
+    uuid +
+    ")$",
   "u",
 );
 const promptPattern = new RegExp(
-  "^(?:Укажите причину отказа|Укажите, какие документы нужны) ответом на это сообщение\\.\\n\\[ЛМ (reject|request_docs) (" +
+  "^(?:Укажите причину отказа|Укажите, какие документы нужны) ответом на это сообщение\\.\\n\\[ЛМ (reject|request_docs|pay_reject) (" +
     uuid +
     ") (\\d+)\\]$",
   "u",
@@ -145,9 +154,15 @@ export const lmStaffRoutes: FastifyPluginAsync<{
         if (!match) return { ok: true };
         const [, action, id] = match;
         if (!id) return { ok: true };
-        if (action === "reject" || action === "request_docs") {
+        if (action === "pay_approve")
+          return done(await c.decidePayout(id, "approve", "", actorId));
+        if (
+          action === "reject" ||
+          action === "pay_reject" ||
+          action === "request_docs"
+        ) {
           const question =
-            action === "reject"
+            action !== "request_docs"
               ? "Укажите причину отказа"
               : "Укажите, какие документы нужны";
           return {
@@ -164,7 +179,24 @@ export const lmStaffRoutes: FastifyPluginAsync<{
             reply_markup: { force_reply: true },
           };
         }
-        if (action === "paid")
+        if (action === "paid") {
+          const status = await c.payoutStatus(id);
+          if (status === "REQUESTED")
+            return {
+              ...say("Проверьте заявку перед переводом."),
+              reply_markup: {
+                inline_keyboard: [
+                  [
+                    {
+                      text: "Одобрить выплату",
+                      callback_data: "lm:pay_approve:" + id,
+                    },
+                    { text: "Отклонить", callback_data: "lm:pay_reject:" + id },
+                  ],
+                ],
+              },
+            };
+          if (status !== "APPROVED_BY_ADMIN") return done(false);
           return {
             ...say(
               "Подтвердите, что деньги по заявке " + id + " уже переведены.",
@@ -180,6 +212,7 @@ export const lmStaffRoutes: FastifyPluginAsync<{
               ],
             },
           };
+        }
         if (action === "confirm_paid")
           return done(await c.markPaid(id, actorId));
         return done(await c.decide(id, "approve", "", actorId));
@@ -197,6 +230,8 @@ export const lmStaffRoutes: FastifyPluginAsync<{
       const reason = message.text.trim();
       if (!reason || reason.length > 500)
         return say("Ответьте на исходный запрос текстом от 1 до 500 символов.");
+      if (match[1] === "pay_reject")
+        return done(await c.decidePayout(match[2], "reject", reason, actorId));
       return done(
         await c.decide(
           match[2],
