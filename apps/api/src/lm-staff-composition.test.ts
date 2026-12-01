@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import type { RuntimeConfig } from "@ii-tonya/config";
 import type { DrizzleDb } from "@ii-tonya/db";
@@ -5,17 +6,17 @@ import { createLmStaffComposition } from "./lm-staff-composition.js";
 
 const env = {
   LM_STAFF_ENABLED: "true",
-  LM_STAFF_BOT_TOKEN: "12345:" + "fixture".repeat(5),
+  LM_STAFF_BOT_TOKEN: `12345:${randomBytes(24).toString("hex")}`,
   LM_STAFF_MANAGER_IDS: "111,222",
   LM_STAFF_CHAT_ID: "-100234",
-  LM_STAFF_WEBHOOK_SECRET: "staff_secret_fixture_".repeat(2),
+  LM_STAFF_WEBHOOK_SECRET: randomBytes(24).toString("hex"),
 };
 const runtime = {
   features: { expertApplicant: true },
   expertApplicant: {
     botId: "98765",
-    botToken: "98765:" + "fixture".repeat(5),
-    webhookSecret: "promo".repeat(9),
+    botToken: `98765:${randomBytes(24).toString("hex")}`,
+    webhookSecret: randomBytes(24).toString("hex"),
   },
 } as RuntimeConfig;
 
@@ -23,7 +24,9 @@ it("fails closed for missing staff allowlist or shared bot credentials", () => {
   const db = {} as DrizzleDb;
   expect(createLmStaffComposition(db, runtime, {})).toBeUndefined();
   for (const bad of [
-    { LM_STAFF_WEBHOOK_SECRET: "__PLACEHOLDER_LM_STAFF_WEBHOOK_SECRET__" },
+    {
+      LM_STAFF_WEBHOOK_SECRET: `placeholder_${randomBytes(24).toString("hex")}`,
+    },
     { LM_STAFF_MANAGER_IDS: "" },
     { LM_STAFF_MANAGER_IDS: "111," },
     { LM_STAFF_WEBHOOK_SECRET: runtime.expertApplicant!.webhookSecret },

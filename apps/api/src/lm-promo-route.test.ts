@@ -1,9 +1,10 @@
+import { randomBytes } from "node:crypto";
 import Fastify from "fastify";
 import { expect, it, vi } from "vitest";
 import { expertApplicantTelegramRoutes } from "./routes/expert-applicant-telegram.js";
 import type { LmInput, LmResult } from "./lm-promo-dialog.js";
 
-const token = "synthetic-webhook-secret";
+const token = randomBytes(24).toString("hex");
 async function fixture(lm: (input: LmInput) => Promise<LmResult | null>) {
   const app = Fastify({ logger: false });
   const handle = vi.fn(async () => ({

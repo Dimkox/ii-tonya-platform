@@ -1,8 +1,9 @@
+import { randomBytes } from "node:crypto";
 import Fastify from "fastify";
 import { describe, expect, it, vi } from "vitest";
 import { lmStaffRoutes } from "./lm-staff.js";
 
-const secret = "synthetic-webhook-secret-123456";
+const secret = randomBytes(24).toString("hex");
 const requestId = "4be78837-10ab-43f4-93ca-3f8652423698";
 const chat = { type: "supergroup", id: -1001 };
 
