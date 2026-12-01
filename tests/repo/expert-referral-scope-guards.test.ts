@@ -80,6 +80,7 @@ describe("expert residency referral scope boundary", () => {
       "packages/db/migrations/0088_expert_promo_funnel_gift_timer.sql",
       "packages/db/migrations/0089_referral_first_attribution.sql",
       "packages/db/migrations/0090_planerka_test_purge.sql",
+      "packages/db/migrations/0093_lead_manager.sql",
       "packages/db/migrations/meta/0018_snapshot.json",
       "packages/db/migrations/meta/0021_snapshot.json",
       "packages/db/migrations/meta/0076_snapshot.json",
@@ -97,6 +98,7 @@ describe("expert residency referral scope boundary", () => {
       "packages/db/migrations/meta/0088_snapshot.json",
       "packages/db/migrations/meta/0089_snapshot.json",
       "packages/db/migrations/meta/0090_snapshot.json",
+      "packages/db/migrations/meta/0093_snapshot.json",
       "packages/db/migrations/meta/_journal.json",
       "packages/db/migrations/state/0076_manifest.json",
       "packages/db/migrations/state/0076_sql_objects.json",
@@ -128,6 +130,8 @@ describe("expert residency referral scope boundary", () => {
       "packages/db/migrations/state/0089_sql_objects.json",
       "packages/db/migrations/state/0090_manifest.json",
       "packages/db/migrations/state/0090_sql_objects.json",
+      "packages/db/migrations/state/0093_manifest.json",
+      "packages/db/migrations/state/0093_sql_objects.json",
     ]);
     expect([...EXPERT_RESIDENCY_ALLOWED_RELATIONS].sort()).toEqual([
       "booking_handoff_revocation_receipts",
@@ -411,6 +415,7 @@ describe("expert residency referral scope boundary", () => {
       "/v1/expert/sessions/current",
       "/v1/webhooks/telegram/expert-manager/:botKey",
       "/v1/webhooks/telegram/expert-promo/:botKey",
+      "/v1/webhooks/telegram/lm-staff",
       "/v1/webhooks/yookassa",
     ]);
     expect([...EXPERT_RESIDENCY_ALLOWED_FLAGS].sort()).toEqual([

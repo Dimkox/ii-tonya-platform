@@ -201,9 +201,6 @@ export function createExpertApplicantComposition(
         messagingConsentPolicyVersion: scope.messagingConsentPolicyVersion,
       }),
       repository: new PostgresExpertPromoRepository(db, {
-        ...(scope.waitlistLmEnabled
-          ? { leadManager: createLmPromo(db, scope.waitlistLmContractUrl) }
-          : {}),
         separatedSalesEnabled: config.features.expertSeparatedSales === true,
         messagingConsentPolicyVersion: scope.messagingConsentPolicyVersion,
         verificationFormEnabled:
