@@ -218,6 +218,11 @@ it("credits live residency once, reserves each payout once, closes after final p
     expect((await profile()).balance).toBe(n * 1000);
   }
   expect((await profile()).registrations).toBe(residents);
+  const notices =
+    await db.execute(sql`select count(*)::int as sent, count(distinct e.request_id)::int as distinct_commissions
+    from lm_events e join lm_commissions_log l on e.request_id=l.transaction_id
+    where e.kind='promo_accrued' and e.tg_user_id=${tg} and (e.payload->>'amount')::numeric=l.amount`);
+  expect(notices.rows[0]).toEqual({ sent: 10, distinct_commissions: 10 });
   expect(await payout(false)).toBeNull(); // guest can accrue, never withdraw
   const contract = (
     await db.execute<{ id: string }>(

@@ -659,6 +659,13 @@
       "when": 1793152800024,
       "tag": "0093_lead_manager",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1793152800025,
+      "tag": "0094_lead_manager_accrual_notice",
+      "breakpoints": true
     }
   ]
 }

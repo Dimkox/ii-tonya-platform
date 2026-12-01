@@ -15,7 +15,6 @@ export interface LmStaffCapability {
     actor: string,
   ): Promise<boolean>;
   markPaid(id: string, actor: string): Promise<boolean>;
-  drain(): Promise<void>;
 }
 type User = { id?: number; is_bot?: boolean };
 type Message = {
@@ -47,17 +46,14 @@ const promptPattern = new RegExp(
   "u",
 );
 
-export const lmStaffRoutes: FastifyPluginAsync<{
-  capability?: LmStaffCapability;
+export const lmNotificationWorker: FastifyPluginAsync<{
+  drain(): Promise<void>;
 }> = async (app, opts) => {
-  const c = opts.capability;
-  if (!c) return;
-  const limiter = createWindowedRateLimiter();
   let active: Promise<void> | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   const drain = () => {
     if (active) return;
-    active = c
+    active = opts
       .drain()
       .catch(() => {
         app.log.warn("LM notification delivery pending");
@@ -75,6 +71,14 @@ export const lmStaffRoutes: FastifyPluginAsync<{
     clearInterval(timer);
     await active;
   });
+};
+
+export const lmStaffRoutes: FastifyPluginAsync<{
+  capability?: LmStaffCapability;
+}> = async (app, opts) => {
+  const c = opts.capability;
+  if (!c) return;
+  const limiter = createWindowedRateLimiter();
   app.post<{ Body: Update }>(
     "/v1/webhooks/telegram/lm-staff",
     {

@@ -1,4 +1,8 @@
-import { lmStaffRoutes, type LmStaffCapability } from "./routes/lm-staff.js";
+import {
+  lmNotificationWorker,
+  lmStaffRoutes,
+  type LmStaffCapability,
+} from "./routes/lm-staff.js";
 import { assertIntegrationBoundaries } from "./integration-boundaries.js";
 import { residentLifecycleRoutes } from "./routes/resident-lifecycle.js";
 import {
@@ -144,6 +148,7 @@ type ClientSessionRevocation = {
 };
 export interface AppDependencies {
   lmStaff?: LmStaffCapability;
+  lmNotificationDrain?: () => Promise<void>;
   expertManagerTelegram?: ExpertManagerTelegramCapability;
   clientAccountQueries?: ClientBotAccountCapability;
   expertResidencyLifecycle?: ExpertResidencyLifecycleCapability;
@@ -740,6 +745,10 @@ export async function buildApp(
       if (managerTimer) clearInterval(managerTimer);
     });
   }
+  if (deps.lmNotificationDrain)
+    await app.register(lmNotificationWorker, {
+      drain: deps.lmNotificationDrain,
+    });
   if (deps.lmStaff)
     await app.register(lmStaffRoutes, { capability: deps.lmStaff });
   await app.register(expertManagerTelegramRoutes, {

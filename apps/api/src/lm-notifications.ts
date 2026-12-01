@@ -5,11 +5,13 @@ export type LmEvent = {
   request_id: string;
   payload: Record<string, unknown>;
 };
-export interface LmDestinations {
+interface LmStaffDestinations {
   staffToken: string;
   promoToken: string;
   chatId: string;
 }
+
+export type LmDestinations = { promoToken: string } | LmStaffDestinations;
 
 const fileLimit = 20 * 1024 * 1024;
 type BotResult = {
@@ -50,7 +52,7 @@ async function callBot(
 
 async function relayScan(
   event: LmEvent,
-  d: LmDestinations,
+  d: LmStaffDestinations,
   send: typeof fetch,
   keyboard: object,
 ) {
@@ -141,7 +143,16 @@ export async function deliverLmEvent(
       [staffAction("Запросить документы", "request_docs")],
     ],
   };
-  if (e.kind === "staff_scan") {
+  const isStaff = e.kind.startsWith("staff_");
+  if (isStaff && !("staffToken" in d))
+    throw new Error("lm_staff_destination_required");
+  if (
+    !isStaff &&
+    (!/^[1-9]\d{0,15}$/u.test(e.tg_user_id) ||
+      !Number.isSafeInteger(Number(e.tg_user_id)))
+  )
+    throw new Error("lm_private_destination_required");
+  if (e.kind === "staff_scan" && "staffToken" in d) {
     await relayScan(e, d, send, contractKeyboard);
     return;
   }
@@ -223,6 +234,10 @@ export async function deliverLmEvent(
     case "promo_paid":
       text = "💸 Выплата произведена. Остаток на счёте: " + p.balance + " ₽.";
       break;
+    case "promo_accrued":
+      text = "Приглашённый вами резидент оплатил тариф. Вам начислено 1 000 ₽.";
+      keyboard = { inline_keyboard: [[button("Мои результаты", "lm:stats")]] };
+      break;
     case "promo_threshold":
       text = "🎉 Достигнут порог выплаты! На счёте " + p.balance + " ₽.";
       keyboard = {
@@ -238,9 +253,9 @@ export async function deliverLmEvent(
     default:
       throw new Error("lm_event_unsupported");
   }
-  const staff = e.kind.startsWith("staff_");
-  await callBot(send, staff ? d.staffToken : d.promoToken, "sendMessage", {
-    chat_id: staff ? d.chatId : e.tg_user_id,
+  const staff = isStaff && "staffToken" in d ? d : undefined;
+  await callBot(send, staff ? staff.staffToken : d.promoToken, "sendMessage", {
+    chat_id: staff ? staff.chatId : e.tg_user_id,
     text,
     protect_content: true,
     link_preview_options: { is_disabled: true },
