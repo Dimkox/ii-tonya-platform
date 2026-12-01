@@ -23,13 +23,14 @@ ALTER TABLE lm_events ADD CONSTRAINT lm_events_kind_check CHECK (kind IN
 CREATE FUNCTION lm_decide_payout(request uuid, action text, reason_text text, actor bigint) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE p partners_lm_temp%ROWTYPE; r lm_payout_requests%ROWTYPE; reserved numeric; partner_name text;
 BEGIN
-  IF actor IS NULL OR actor <= 0 OR action IS NULL OR action NOT IN ('approve','reject')
-    OR (action='reject' AND (reason_text IS NULL OR length(trim(reason_text)) NOT BETWEEN 1 AND 500))
+  IF actor IS NULL OR actor <= 0 OR action IS NULL OR action NOT IN ('approve','reject','bank_declined')
+    OR (action IN ('reject','bank_declined') AND (reason_text IS NULL OR length(trim(reason_text)) NOT BETWEEN 1 AND 500))
     THEN RETURN false; END IF;
   SELECT partner.* INTO p FROM partners_lm_temp partner JOIN lm_payout_requests pay ON pay.partner_id=partner.id
     WHERE pay.request_id=request AND partner.is_current FOR UPDATE OF partner;
   IF NOT FOUND THEN RETURN false; END IF;
-  SELECT * INTO r FROM lm_payout_requests WHERE request_id=request AND status='REQUESTED' FOR UPDATE;
+  SELECT * INTO r FROM lm_payout_requests WHERE request_id=request
+    AND status=CASE action WHEN 'bank_declined' THEN 'APPROVED_BY_ADMIN' ELSE 'REQUESTED' END FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
   SELECT coalesce(sum(amount),0) INTO reserved FROM lm_commissions_log
     WHERE payout_batch_id=request AND partner_id=p.id AND payment_status='IN_BATCH';

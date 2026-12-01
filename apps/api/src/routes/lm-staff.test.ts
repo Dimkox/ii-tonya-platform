@@ -190,6 +190,22 @@ describe("LM staff decisions", () => {
         reason.text,
         "456",
       );
+      const failedTransfer = (await s.inject(s.callback("pay_failed"))).json();
+      await s.inject({
+        message: {
+          ...reason,
+          reply_to_message: {
+            ...reason.reply_to_message,
+            text: failedTransfer.text,
+          },
+        },
+      });
+      expect(s.decidePayout).toHaveBeenCalledWith(
+        requestId,
+        "bank_declined",
+        reason.text,
+        "456",
+      );
       expect(s.markPaid).not.toHaveBeenCalled();
     } finally {
       await s.app.close();

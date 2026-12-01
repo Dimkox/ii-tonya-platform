@@ -16,7 +16,7 @@ export interface LmStaffCapability {
   ): Promise<boolean>;
   decidePayout(
     id: string,
-    action: "approve" | "reject",
+    action: "approve" | "reject" | "bank_declined",
     reason: string,
     actor: string,
   ): Promise<boolean>;
@@ -43,13 +43,13 @@ type Update = {
 };
 const uuid = "[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}";
 const actionPattern = new RegExp(
-  "^lm:(approve|reject|request_docs|pay_approve|pay_reject|paid|confirm_paid):(" +
+  "^lm:(approve|reject|request_docs|pay_approve|pay_reject|pay_failed|paid|confirm_paid):(" +
     uuid +
     ")$",
   "u",
 );
 const promptPattern = new RegExp(
-  "^(?:Укажите причину отказа|Укажите, какие документы нужны) ответом на это сообщение\\.\\n\\[ЛМ (reject|request_docs|pay_reject) (" +
+  "^(?:Подтвердите отсутствие перевода и укажите причину отказа банка|Укажите причину отказа|Укажите, какие документы нужны) ответом на это сообщение\\.\\n\\[ЛМ (reject|request_docs|pay_reject|pay_failed) (" +
     uuid +
     ") (\\d+)\\]$",
   "u",
@@ -159,12 +159,15 @@ export const lmStaffRoutes: FastifyPluginAsync<{
         if (
           action === "reject" ||
           action === "pay_reject" ||
+          action === "pay_failed" ||
           action === "request_docs"
         ) {
           const question =
-            action !== "request_docs"
-              ? "Укажите причину отказа"
-              : "Укажите, какие документы нужны";
+            action === "pay_failed"
+              ? "Подтвердите отсутствие перевода и укажите причину отказа банка"
+              : action !== "request_docs"
+                ? "Укажите причину отказа"
+                : "Укажите, какие документы нужны";
           return {
             ...say(
               question +
@@ -230,6 +233,10 @@ export const lmStaffRoutes: FastifyPluginAsync<{
       const reason = message.text.trim();
       if (!reason || reason.length > 500)
         return say("Ответьте на исходный запрос текстом от 1 до 500 символов.");
+      if (match[1] === "pay_failed")
+        return done(
+          await c.decidePayout(match[2], "bank_declined", reason, actorId),
+        );
       if (match[1] === "pay_reject")
         return done(await c.decidePayout(match[2], "reject", reason, actorId));
       return done(

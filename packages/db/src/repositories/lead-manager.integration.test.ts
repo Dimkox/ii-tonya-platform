@@ -247,7 +247,7 @@ it("credits live residency once, reserves each payout once, closes after final p
     ).rows[0]!.ok;
   const review = async (
     id: string,
-    action: "approve" | "reject",
+    action: "approve" | "reject" | "bank_declined",
     reason: string | null = null,
   ) =>
     (
@@ -260,6 +260,16 @@ it("credits live residency once, reserves each payout once, closes after final p
   expect(await review(batch, "reject", "повтор")).toBe(false);
   expect((await profile()).available).toBe(10000);
   expect(await paid(batch)).toBe(false);
+  const declined = (await payout(false))!;
+  expect(await review(declined, "bank_declined", "Нет перевода")).toBe(false);
+  expect(await review(declined, "approve")).toBe(true);
+  expect(await review(declined, "bank_declined", "")).toBe(false);
+  expect(await review(declined, "bank_declined", "Банк отклонил перевод")).toBe(
+    true,
+  );
+  expect(await review(declined, "bank_declined", "Повтор")).toBe(false);
+  expect(await paid(declined)).toBe(false);
+  expect((await profile()).available).toBe(10000);
   const retry = (await payout(false))!;
   expect(retry).not.toBe(batch);
   expect(await review(retry, "approve")).toBe(true);
@@ -269,6 +279,7 @@ it("credits live residency once, reserves each payout once, closes after final p
   expect((await profile()).available).toBe(0);
   expect(await payout(true)).toBeNull();
   expect(await paid(retry)).toBe(true);
+  expect(await review(retry, "bank_declined", "Уже оплачен")).toBe(false);
   expect(await paid(retry)).toBe(false);
   expect((await profile()).balance).toBe(0);
   expect(await payout(false)).toBeNull();

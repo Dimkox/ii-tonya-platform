@@ -221,14 +221,17 @@ export async function deliverLmEvent(
                   staffAction("Отклонить", "pay_reject"),
                 ],
               ]
-            : [[staffAction("Отметить перевод", "paid")]],
+            : [
+                [staffAction("Отметить перевод", "paid")],
+                [staffAction("Банк отклонил перевод", "pay_failed")],
+              ],
       };
       break;
     case "promo_payout_rejected":
       text =
         "Заявка на выплату отклонена. Причина: " +
         p.reason +
-        "\nНа балансе снова доступно " +
+        "\nПо этой заявке разблокировано " +
         p.amount +
         " ₽. Вы можете подать новую заявку.";
       keyboard = { inline_keyboard: [[button("Мои результаты", "lm:stats")]] };

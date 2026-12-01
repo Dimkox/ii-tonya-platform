@@ -148,3 +148,25 @@ it.each([
       expect(JSON.stringify(sent.reply_markup)).not.toContain("lm:contract");
   },
 );
+
+it("notifies the partner of the amount released for the specific rejected request", async () => {
+  const send = vi.fn(
+    async (_url: string | URL | Request, options?: RequestInit) => {
+      const body = JSON.parse(String(options?.body));
+      expect(body.chat_id).toBe(event.tg_user_id);
+      expect(body.text).toContain("По этой заявке разблокировано 10000 ₽");
+      expect(body.text).toContain("Неверные реквизиты");
+      return Response.json({ ok: true, result: { message_id: 1 } });
+    },
+  );
+  await deliverLmEvent(
+    {
+      ...event,
+      kind: "promo_payout_rejected",
+      payload: { amount: 10000, reason: "Неверные реквизиты" },
+    },
+    destination,
+    send,
+  );
+  expect(send).toHaveBeenCalledOnce();
+});
