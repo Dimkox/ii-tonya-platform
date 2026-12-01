@@ -111,6 +111,7 @@ export function createLmComposition(
     return undefined;
   const destination: LmDestinations = {
     promoToken: scope.botToken,
+    contractAvailable: Boolean(validated && scope.waitlistLmContractUrl),
     ...validated?.destination,
   };
   // Separate claim scopes ensure that a guest-only process leaves staff work
@@ -138,7 +139,16 @@ export function createLmComposition(
              order by created_at, id for update skip locked limit 1
           )
           update lm_events e set claimed_at = clock_timestamp() from next where next.id = e.id
-          returning e.id, e.kind, e.tg_user_id::text, e.request_id, e.payload, e.claimed_at::text as lease
+          returning e.id, e.kind, e.tg_user_id::text, e.request_id,
+            case when e.kind='promo_accrued' then e.payload || coalesce((
+              select jsonb_build_object('first_payment', not exists (
+                select 1 from lm_commissions_log prior where prior.partner_id=l.partner_id
+                  and (prior.date_created,prior.transaction_id)<(l.date_created,l.transaction_id)
+              ), 'status',p.status)
+              from lm_commissions_log l join partners_lm_temp p on p.id=l.partner_id
+              where l.transaction_id=e.request_id and p.tg_user_id=e.tg_user_id
+            ), '{}'::jsonb) else e.payload end as payload,
+            e.claimed_at::text as lease
         `);
         const event = batch.rows[0];
         if (!event) return;
