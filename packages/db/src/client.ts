@@ -42,6 +42,23 @@ export async function migrateDb(
     const applied = await db.execute<{ hash: string; created_at: string }>(sql`
       select hash, created_at::text from drizzle.__drizzle_migrations order by id
     `);
+    // This recovery build retains the previous API and worker. Once the exact
+    // LM migration has been applied, startup only verifies the complete journal.
+    const extra = applied.rows[93];
+    if (
+      presence.rows[0]?.existing &&
+      expected.length === 93 &&
+      applied.rows.length === 94 &&
+      extra?.hash ===
+        "050070aca849e4e29c118368fa1dc8e3dfea306bd0373f3ba22cae26725f3ca9" &&
+      extra.created_at === "1793152800024" &&
+      expected.every(
+        (migration, i) =>
+          applied.rows[i]?.hash === migration.hash &&
+          applied.rows[i]?.created_at === String(migration.folderMillis),
+      )
+    )
+      return;
     // Both branches used indexes 0039–0041 for different SQL. Timestamp-only
     // Drizzle replay would skip required migrations on the old main lineage.
     // Require an exact prefix of the deployed RC history before touching SQL;
