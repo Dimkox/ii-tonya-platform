@@ -136,7 +136,7 @@ export const lmStaffRoutes: FastifyPluginAsync<{
           )
         )
           return { ok: true };
-        const match = actionPattern.exec(cb.data);
+        const match = cb.data.match(actionPattern);
         if (!match) return { ok: true };
         const [, action, id] = match;
         if (!id) return { ok: true };
@@ -185,7 +185,7 @@ export const lmStaffRoutes: FastifyPluginAsync<{
         parent?.from?.is_bot !== true
       )
         return { ok: true };
-      const match = promptPattern.exec(parent.text ?? "");
+      const match = (parent.text ?? "").match(promptPattern);
       if (!match || match[3] !== actorId || !match[2]) return { ok: true };
       const reason = message.text?.trim();
       if (!reason || reason.length > 500)

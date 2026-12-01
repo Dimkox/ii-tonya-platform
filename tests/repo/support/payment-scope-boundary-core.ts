@@ -1015,7 +1015,7 @@ const approvedAutomationArtifactHashes = new Map([
   ],
   [
     "engineering/opengrep-reviewed-observations.json",
-    "40149603aa3d8c102f6c03d37948fbcacee127decbdb00799e9855cf40fe2d6a",
+    "fa5dd578d96f4c8aa9e762b31030fb43a2eb3c488cf1120a8a2516789f2d974a",
   ],
 
   [
