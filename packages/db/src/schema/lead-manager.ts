@@ -298,8 +298,11 @@ export const lmEvents = pgTable(
   (t) => [
     check(
       "lm_events_kind_check",
-      sql`kind = ANY (ARRAY['staff_contract'::text, 'staff_scan'::text, 'staff_help'::text, 'staff_payout'::text, 'promo_approved'::text, 'promo_rejected'::text, 'promo_docs'::text, 'promo_paid'::text, 'promo_threshold'::text])`,
+      sql`kind = ANY (ARRAY['staff_contract'::text, 'staff_scan'::text, 'staff_help'::text, 'staff_payout'::text, 'promo_approved'::text, 'promo_rejected'::text, 'promo_docs'::text, 'promo_paid'::text, 'promo_threshold'::text, 'promo_accrued'::text])`,
     ),
+    uniqueIndex("lm_event_one_accrual_notice")
+      .on(t.requestId)
+      .where(sql`(kind = 'promo_accrued'::text)`),
     index("lm_events_pending")
       .on(t.createdAt, t.id)
       .where(sql`(delivered_at IS NULL)`),

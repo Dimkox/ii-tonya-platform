@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import type { RuntimeConfig } from "@ii-tonya/config";
 import type { DrizzleDb } from "@ii-tonya/db";
-import { createLmStaffComposition } from "./lm-staff-composition.js";
+import { createLmComposition } from "./lm-staff-composition.js";
 
 const env = {
   LM_STAFF_ENABLED: "true",
@@ -22,7 +22,7 @@ const runtime = {
 
 it("fails closed for missing staff allowlist or shared bot credentials", () => {
   const db = {} as DrizzleDb;
-  expect(createLmStaffComposition(db, runtime, {})).toBeUndefined();
+  expect(createLmComposition(db, runtime, {})).toBeUndefined();
   for (const bad of [
     {
       LM_STAFF_WEBHOOK_SECRET: `placeholder_${randomBytes(24).toString("hex")}`,
@@ -33,9 +33,9 @@ it("fails closed for missing staff allowlist or shared bot credentials", () => {
     { LM_STAFF_BOT_TOKEN: runtime.expertApplicant!.botToken! },
     { LM_STAFF_CHAT_ID: "111" },
   ])
-    expect(() =>
-      createLmStaffComposition(db, runtime, { ...env, ...bad }),
-    ).toThrow("lm_staff_configuration_invalid");
+    expect(() => createLmComposition(db, runtime, { ...env, ...bad })).toThrow(
+      "lm_staff_configuration_invalid",
+    );
 });
 
 it("refuses an older scan even after a replacement is pending under the same request", async () => {
@@ -47,11 +47,11 @@ it("refuses an older scan even after a replacement is pending under the same req
     async (run: (tx: { execute: typeof execute }) => Promise<boolean>) =>
       run({ execute }),
   );
-  const staff = createLmStaffComposition(
+  const staff = createLmComposition(
     { transaction } as unknown as DrizzleDb,
     runtime,
     env,
-  )!;
+  )!.staff!;
   await expect(staff.decide("old-notice", "approve", "", "111")).resolves.toBe(
     false,
   );

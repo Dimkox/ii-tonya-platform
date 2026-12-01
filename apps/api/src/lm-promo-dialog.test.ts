@@ -207,3 +207,41 @@ it("keeps the guest menu available and asks for no personal data without a templ
   expect(d).toEqual({ step: "idle", attempts: 0, draft: {} });
   expect(a.submit).not.toHaveBeenCalled();
 });
+
+it("offers separate shareable invitations carrying this partner's code", async () => {
+  const code = "LM_" + "9".repeat(20) + "_" + "A".repeat(32);
+  const { send } = session({ ...guest, promo_code: code });
+  const pack = await send("", "lm:materials");
+  expect(pack).toMatchObject({
+    kind: "message",
+    text: expect.stringContaining(code),
+    buttons: expect.arrayContaining([
+      [{ text: "Пост для соцсетей", callback_data: "lm:post" }],
+      [{ text: "Сообщение для чата", callback_data: "lm:chat" }],
+    ]),
+  });
+  const texts = new Set<string>();
+  for (const action of ["post", "chat"]) {
+    const reply = await send("", "lm:" + action);
+    if (reply?.kind !== "message") throw new Error("invitation expected");
+    expect(reply.text).toContain(
+      "https://t.me/ii_tonya_expert_promo_bot?start=" + code,
+    );
+    const channel = "https://t.me/ii_tonya_experts_promo";
+    expect(reply.text).toContain(channel);
+    expect(reply.text.indexOf(channel)).toBeLessThan(
+      reply.text.indexOf("?start="),
+    );
+    expect(reply.text.length).toBeLessThanOrEqual(256);
+    expect(reply.buttons.flat()).toContainEqual({
+      text: "Скопировать текст",
+      copy_text: { text: reply.text },
+    });
+    texts.add(reply.text);
+  }
+  expect(texts.size).toBe(2);
+  expect(await session(null).send("", "lm:post")).toMatchObject({
+    kind: "message",
+    text: expect.not.stringContaining("?start="),
+  });
+});

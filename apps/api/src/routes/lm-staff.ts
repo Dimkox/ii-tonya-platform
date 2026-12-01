@@ -15,7 +15,6 @@ export interface LmStaffCapability {
     actor: string,
   ): Promise<boolean>;
   markPaid(id: string, actor: string): Promise<boolean>;
-  drain(): Promise<void>;
 }
 type User = { id?: number; is_bot?: boolean };
 type Message = {
@@ -47,17 +46,14 @@ const promptPattern = new RegExp(
   "u",
 );
 
-export const lmStaffRoutes: FastifyPluginAsync<{
-  capability?: LmStaffCapability;
+export const lmNotificationWorker: FastifyPluginAsync<{
+  drain(): Promise<void>;
 }> = async (app, opts) => {
-  const c = opts.capability;
-  if (!c) return;
-  const limiter = createWindowedRateLimiter();
   let active: Promise<void> | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   const drain = () => {
     if (active) return;
-    active = c
+    active = opts
       .drain()
       .catch(() => {
         app.log.warn("LM notification delivery pending");
@@ -75,6 +71,14 @@ export const lmStaffRoutes: FastifyPluginAsync<{
     clearInterval(timer);
     await active;
   });
+};
+
+export const lmStaffRoutes: FastifyPluginAsync<{
+  capability?: LmStaffCapability;
+}> = async (app, opts) => {
+  const c = opts.capability;
+  if (!c) return;
+  const limiter = createWindowedRateLimiter();
   app.post<{ Body: Update }>(
     "/v1/webhooks/telegram/lm-staff",
     {
@@ -128,8 +132,9 @@ export const lmStaffRoutes: FastifyPluginAsync<{
         )
           return { ok: true };
         if (
-          !cb.data ||
-          !message.reply_markup?.inline_keyboard?.some(
+          typeof cb.data !== "string" ||
+          !Array.isArray(message.reply_markup?.inline_keyboard) ||
+          !message.reply_markup.inline_keyboard.some(
             (row) =>
               Array.isArray(row) &&
               row.some((button) => button?.callback_data === cb.data),
@@ -182,12 +187,14 @@ export const lmStaffRoutes: FastifyPluginAsync<{
       const parent = message.reply_to_message;
       if (
         String(parent?.from?.id) !== c.staffBotId ||
-        parent?.from?.is_bot !== true
+        parent?.from?.is_bot !== true ||
+        typeof parent.text !== "string" ||
+        typeof message.text !== "string"
       )
         return { ok: true };
-      const match = (parent.text ?? "").match(promptPattern);
+      const match = parent.text.match(promptPattern);
       if (!match || match[3] !== actorId || !match[2]) return { ok: true };
-      const reason = message.text?.trim();
+      const reason = message.text.trim();
       if (!reason || reason.length > 500)
         return say("Ответьте на исходный запрос текстом от 1 до 500 символов.");
       return done(

@@ -49,7 +49,7 @@ it("reconstructs lifecycle75 from SQL with owned deferred delivery authority and
     },
   ]);
   expect(journal[75].when).toBeGreaterThan(journal[74].when);
-  expect(journal.slice(-7)).toEqual([
+  expect(journal.slice(87)).toEqual([
     {
       idx: 87,
       version: "7",
@@ -97,6 +97,13 @@ it("reconstructs lifecycle75 from SQL with owned deferred delivery authority and
       version: "7",
       when: 1793152800024,
       tag: "0093_lead_manager",
+      breakpoints: true,
+    },
+    {
+      idx: 94,
+      version: "7",
+      when: 1793152800025,
+      tag: "0094_lead_manager_accrual_notice",
       breakpoints: true,
     },
   ]);

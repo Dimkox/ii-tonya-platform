@@ -5,11 +5,15 @@ export type LmEvent = {
   request_id: string;
   payload: Record<string, unknown>;
 };
-export interface LmDestinations {
+interface LmStaffDestinations {
   staffToken: string;
   promoToken: string;
   chatId: string;
 }
+
+export type LmDestinations = ({ promoToken: string } | LmStaffDestinations) & {
+  contractAvailable?: boolean;
+};
 
 const fileLimit = 20 * 1024 * 1024;
 type BotResult = {
@@ -50,7 +54,7 @@ async function callBot(
 
 async function relayScan(
   event: LmEvent,
-  d: LmDestinations,
+  d: LmStaffDestinations,
   send: typeof fetch,
   keyboard: object,
 ) {
@@ -141,7 +145,16 @@ export async function deliverLmEvent(
       [staffAction("Запросить документы", "request_docs")],
     ],
   };
-  if (e.kind === "staff_scan") {
+  const isStaff = e.kind.startsWith("staff_");
+  if (isStaff && !("staffToken" in d))
+    throw new Error("lm_staff_destination_required");
+  if (
+    !isStaff &&
+    (!/^[1-9]\d{0,15}$/u.test(e.tg_user_id) ||
+      !Number.isSafeInteger(Number(e.tg_user_id)))
+  )
+    throw new Error("lm_private_destination_required");
+  if (e.kind === "staff_scan" && "staffToken" in d) {
     await relayScan(e, d, send, contractKeyboard);
     return;
   }
@@ -223,6 +236,27 @@ export async function deliverLmEvent(
     case "promo_paid":
       text = "💸 Выплата произведена. Остаток на счёте: " + p.balance + " ₽.";
       break;
+    case "promo_accrued": {
+      const firstGuestPayment =
+        p.first_payment === true && p.status === "ACTIVE_GUEST";
+      text =
+        p.first_payment === true
+          ? "🎉 Первый резидент по вашей рекомендации оплатил участие! Вам начислено 1 000 ₽."
+          : "Приглашённый вами резидент оплатил тариф. Вам начислено 1 000 ₽.";
+      if (firstGuestPayment)
+        text += d.contractAvailable
+          ? " Хотите оформить договор для будущих выплат?"
+          : " Баланс продолжит расти. Когда откроется оформление договоров, подать заявку можно будет в кабинете партнёра.";
+      keyboard = {
+        inline_keyboard: [
+          ...(firstGuestPayment && d.contractAvailable
+            ? [[button("Оформить договор", "lm:contract")]]
+            : []),
+          [button("Мои результаты", "lm:stats")],
+        ],
+      };
+      break;
+    }
     case "promo_threshold":
       text = "🎉 Достигнут порог выплаты! На счёте " + p.balance + " ₽.";
       keyboard = {
@@ -238,9 +272,9 @@ export async function deliverLmEvent(
     default:
       throw new Error("lm_event_unsupported");
   }
-  const staff = e.kind.startsWith("staff_");
-  await callBot(send, staff ? d.staffToken : d.promoToken, "sendMessage", {
-    chat_id: staff ? d.chatId : e.tg_user_id,
+  const staff = isStaff && "staffToken" in d ? d : undefined;
+  await callBot(send, staff ? staff.staffToken : d.promoToken, "sendMessage", {
+    chat_id: staff ? staff.chatId : e.tg_user_id,
     text,
     protect_content: true,
     link_preview_options: { is_disabled: true },

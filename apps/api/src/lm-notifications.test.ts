@@ -78,3 +78,64 @@ it("delivers private payout details only to the configured staff group", async (
   expect(sent.text).toContain("Банк");
   expect(sent.protect_content).toBe(true);
 });
+
+it.each([
+  {
+    first: true,
+    status: "ACTIVE_GUEST",
+    open: true,
+    callback: "lm:contract",
+    mention: "оформить договор",
+  },
+  {
+    first: true,
+    status: "ACTIVE_GUEST",
+    open: false,
+    callback: "lm:stats",
+    mention: "Когда откроется оформление договоров",
+  },
+  {
+    first: true,
+    status: "CONTRACTED",
+    open: true,
+    callback: "lm:stats",
+    mention: "Первый резидент",
+  },
+  {
+    first: false,
+    status: "ACTIVE_GUEST",
+    open: true,
+    callback: "lm:stats",
+    mention: "Приглашённый вами резидент",
+  },
+])(
+  "renders the accrual message for first=$first, status=$status, contract=$open",
+  async ({ first, status, open, callback, mention }) => {
+    const calls: RequestInit[] = [];
+    const send = vi.fn(
+      async (_url: string | URL | Request, options?: RequestInit) => {
+        if (options) calls.push(options);
+        return Response.json({ ok: true, result: { message_id: 7 } });
+      },
+    );
+    await deliverLmEvent(
+      {
+        ...event,
+        kind: "promo_accrued",
+        payload: { first_payment: first, status },
+      },
+      { ...destination, contractAvailable: open },
+      send,
+    );
+    const sent = JSON.parse(String(calls[0]?.body));
+    expect(sent.text).toContain(mention);
+    expect(sent.text).toContain("1 000 ₽");
+    expect(
+      sent.reply_markup.inline_keyboard
+        .flat()
+        .map((button: { callback_data: string }) => button.callback_data),
+    ).toContain(callback);
+    if (!open || !first || status === "CONTRACTED")
+      expect(JSON.stringify(sent.reply_markup)).not.toContain("lm:contract");
+  },
+);

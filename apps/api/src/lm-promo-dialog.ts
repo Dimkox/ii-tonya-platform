@@ -117,8 +117,16 @@ function setStep(
   d.draft = draft;
   d.attempts = 0;
 }
+const partnerBotLink = (code: string) =>
+  "https://t.me/ii_tonya_expert_promo_bot?start=" + code;
 function menu(p: LmProfile): LmResult {
   const buttons: Buttons = [
+    [
+      {
+        text: "Скопировать личную ссылку",
+        copy_text: { text: partnerBotLink(p.promo_code) },
+      },
+    ],
     [{ text: "Скопировать мой код", copy_text: { text: p.promo_code } }],
     [
       btn("Материалы для рассылки", "materials"),
@@ -133,7 +141,7 @@ function menu(p: LmProfile): LmResult {
   return say(
     "Твой кабинет партнёра ии-Тони. ✨\n\nТвой промокод для коллег: " +
       p.promo_code +
-      "\nПригласи эксперта в https://t.me/ii_tonya_experts_promo и передай ему свой код. За оплатившего резидента начисляется 1 000 ₽.",
+      "\nОткрой «Материалы для рассылки»: там твоя личная ссылка и два готовых приглашения для коллег. За оплатившего резидента начисляется 1 000 ₽.",
     buttons,
   );
 }
@@ -246,11 +254,35 @@ export async function lmDialog(
     return menu(p);
   }
   if (action === "stats" || text === "/stats") return stats(p);
+  const partnerLink = partnerBotLink(p.promo_code);
   if (action === "materials")
     return say(
-      `Шаблон приглашения\n\nКоллега, привет! В ии-Тоне эксперты могут познакомиться с сервисом сопровождения и записаться в лист ожидания. Вот канал: https://t.me/ii_tonya_experts_promo. Для регистрации открой https://t.me/ii_tonya_expert_promo_bot?start=${p.promo_code} или передай боту код ${p.promo_code}.`,
-      [back],
+      `Выбери текст для публикации. В каждом уже есть твоя личная ссылка. Когда коллега откроет бота, ему нужно нажать «Старт». Если он пришёл без ссылки, пусть до регистрации отправит боту твой код: ${p.promo_code}.\n\nКанал проекта: https://t.me/ii_tonya_experts_promo`,
+      [
+        [btn("Пост для соцсетей", "post")],
+        [btn("Сообщение для чата", "chat")],
+        [
+          {
+            text: "Скопировать личную ссылку",
+            copy_text: { text: partnerLink },
+          },
+        ],
+        back,
+      ],
     );
+  if (action === "post" || action === "chat") {
+    const invitation =
+      (action === "post"
+        ? "Ведёте консультации и ищете клиентов? Познакомьтесь с ии-Тоней в канале проекта:"
+        : "Коллеги, привет! Если ищете клиентов для консультаций, загляните в канал ии-Тони:") +
+      " https://t.me/ii_tonya_experts_promo\nВстать в лист ожидания: " +
+      partnerLink;
+    return say(invitation, [
+      [{ text: "Скопировать текст", copy_text: { text: invitation } }],
+      [btn("К материалам", "materials")],
+      back,
+    ]);
+  }
   if (action === "taxhelp") return say(taxHelp, [back]);
   if (
     action === "contract" ||

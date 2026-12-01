@@ -275,6 +275,7 @@ const HAND_SQL_FUNCTIONS = [
   "lm_help",
   "lm_identity_added",
   "lm_mark_paid",
+  "lm_notify_commission",
   "lm_partner_role_changed",
   "lm_profile",
   "lm_reconcile_commissions",
@@ -566,6 +567,7 @@ const HAND_SQL_TRIGGERS = [
   "human_escalations_transition_integrity",
   "lm_deferred_settlement_processed",
   "lm_identity_added",
+  "lm_notify_commission",
   "lm_partner_role_changed",
   "lm_registration_added",
   "lm_settlement_processed",
@@ -754,7 +756,7 @@ describe("migration history integrity", () => {
         .filter((entry) => existsSync(snapshotPath(entry.idx)))
         .map((entry) => entry.idx),
     );
-    expect(newest).toBe(93);
+    expect(newest).toBe(94);
     expect(newest).toBeLessThanOrEqual(
       Math.max(...journal.entries.map((entry) => entry.idx)),
     );
@@ -991,5 +993,34 @@ it("binds the LM catalogue and verified settlement sources to the 0093 migration
   }
   expect(ledger.checkConstraints.lm_commissions_log_check.value).toBe(
     "num_nonnulls(first_settlement_id, wave_intent_id, deferred_invoice_id) = 1",
+  );
+});
+
+it("binds the accrual notification trigger and its unique outbox key to migration 0094", () => {
+  const read = (path: string) =>
+    JSON.parse(readFileSync(`${MIGRATIONS}/${path}`, "utf8"));
+  const sha = (path: string) =>
+    createHash("sha256")
+      .update(readFileSync(`${MIGRATIONS}/${path}`))
+      .digest("hex");
+  const manifest = read("state/0094_manifest.json");
+  const snap = read("meta/0094_snapshot.json");
+  expect(manifest.migrations.slice(0, -1)).toEqual(
+    read("state/0093_manifest.json").migrations,
+  );
+  expect(manifest.migrations.at(-1)).toEqual({
+    idx: 94,
+    tag: "0094_lead_manager_accrual_notice",
+    sha256: sha("0094_lead_manager_accrual_notice.sql"),
+  });
+  expect(manifest.snapshotSha256).toBe(sha("meta/0094_snapshot.json"));
+  expect(manifest.sqlObjectsSha256).toBe(sha("state/0094_sql_objects.json"));
+  expect(snap.prevId).toBe(read("meta/0093_snapshot.json").id);
+  expect(
+    snap.tables["public.lm_events"].indexes.lm_event_one_accrual_notice
+      .isUnique,
+  ).toBe(true);
+  expect(read("state/0094_sql_objects.json").triggers).toContainEqual(
+    expect.objectContaining({ name: "lm_notify_commission" }),
   );
 });
