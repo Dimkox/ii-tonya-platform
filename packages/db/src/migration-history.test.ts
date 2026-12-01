@@ -71,3 +71,40 @@ describe("migration history reconciliation fence", () => {
     },
   );
 });
+
+it("accepts only the exact reviewed LM journal on rollback without running a migration", async () => {
+  const historical = Array.from({ length: 93 }, (_, i) => ({
+    hash: "migration-" + i,
+    folderMillis: i,
+  }));
+  readMigrationFiles.mockReturnValue(historical);
+  const old = historical.map(({ hash, folderMillis }) => ({
+    hash,
+    created_at: String(folderMillis),
+  }));
+  const lm = {
+    hash: "050070aca849e4e29c118368fa1dc8e3dfea306bd0373f3ba22cae26725f3ca9",
+    created_at: "1793152800024",
+  };
+  await migrateDb(database(true, true, [...old, lm]).db, "migrations");
+  expect(migrate).not.toHaveBeenCalled();
+  await expect(
+    migrateDb(
+      database(true, true, [...old, { ...lm, hash: "unexpected" }]).db,
+      "migrations",
+    ),
+  ).rejects.toThrow("migration_history_reconciliation_required");
+  await expect(
+    migrateDb(database(true, true, [...old, lm, lm]).db, "migrations"),
+  ).rejects.toThrow("migration_history_reconciliation_required");
+  await expect(
+    migrateDb(
+      database(true, true, [
+        { hash: "bad", created_at: "0" },
+        ...old.slice(1),
+        lm,
+      ]).db,
+      "migrations",
+    ),
+  ).rejects.toThrow("migration_history_reconciliation_required");
+});
