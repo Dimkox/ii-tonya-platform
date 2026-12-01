@@ -1,0 +1,203 @@
+import { timingSafeEqual } from "node:crypto";
+import type { FastifyPluginAsync } from "fastify";
+import { createWindowedRateLimiter } from "../rate-limit.js";
+
+export type ContractDecision = "approve" | "reject" | "request_docs";
+export interface LmStaffCapability {
+  staffBotId: string;
+  chatId: string;
+  managerIds: ReadonlySet<string>;
+  webhookSecret: string;
+  decide(
+    id: string,
+    action: ContractDecision,
+    reason: string,
+    actor: string,
+  ): Promise<boolean>;
+  markPaid(id: string, actor: string): Promise<boolean>;
+  drain(): Promise<void>;
+}
+type User = { id?: number; is_bot?: boolean };
+type Message = {
+  from?: User;
+  chat?: { id?: number; type?: string };
+  text?: string;
+  reply_to_message?: Message;
+  reply_markup?: { inline_keyboard?: Array<Array<{ callback_data?: string }>> };
+};
+type Update = {
+  update_id?: number;
+  message?: Message;
+  callback_query?: {
+    from?: User;
+    message?: Message;
+    data?: string;
+    id?: string;
+  };
+};
+const uuid = "[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}";
+const actionPattern = new RegExp(
+  "^lm:(approve|reject|request_docs|paid|confirm_paid):(" + uuid + ")$",
+  "u",
+);
+const promptPattern = new RegExp(
+  "^(?:Укажите причину отказа|Укажите, какие документы нужны) ответом на это сообщение\\.\\n\\[ЛМ (reject|request_docs) (" +
+    uuid +
+    ") (\\d+)\\]$",
+  "u",
+);
+
+export const lmStaffRoutes: FastifyPluginAsync<{
+  capability?: LmStaffCapability;
+}> = async (app, opts) => {
+  const c = opts.capability;
+  if (!c) return;
+  const limiter = createWindowedRateLimiter();
+  let active: Promise<void> | undefined;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const drain = () => {
+    if (active) return;
+    active = c
+      .drain()
+      .catch(() => {
+        app.log.warn("LM notification delivery pending");
+      })
+      .finally(() => {
+        active = undefined;
+      });
+  };
+  app.addHook("onReady", async () => {
+    timer = setInterval(drain, 3000);
+    timer.unref();
+    drain();
+  });
+  app.addHook("onClose", async () => {
+    clearInterval(timer);
+    await active;
+  });
+  app.post<{ Body: Update }>(
+    "/v1/webhooks/telegram/lm-staff",
+    {
+      bodyLimit: 65536,
+      errorHandler: (_err, _req, reply) =>
+        reply.code(503).send({ error: "lm_staff_unavailable" }),
+    },
+    async (req, reply) => {
+      const header = req.headers["x-telegram-bot-api-secret-token"];
+      if (
+        typeof header !== "string" ||
+        Buffer.byteLength(header) !== Buffer.byteLength(c.webhookSecret) ||
+        !timingSafeEqual(Buffer.from(header), Buffer.from(c.webhookSecret))
+      ) {
+        return reply.code(401).send({ error: "unauthorized" });
+      }
+      const b = req.body;
+      if (!b || !Number.isSafeInteger(b.update_id) || Number(b.update_id) < 0)
+        return reply.code(400).send({ error: "invalid_update" });
+      const cb = b.callback_query;
+      const message = cb?.message ?? b.message;
+      const actor = cb?.from ?? b.message?.from;
+      const actorId = String(actor?.id);
+      if (
+        !message ||
+        actor?.is_bot ||
+        !c.managerIds.has(actorId) ||
+        String(message.chat?.id) !== c.chatId ||
+        !["group", "supergroup"].includes(message.chat?.type ?? "")
+      )
+        return { ok: true };
+      if (!limiter.consume(actorId, 120, 60000))
+        return reply.code(429).send({ error: "rate_limited" });
+      const say = (text: string) => ({
+        method: "sendMessage",
+        chat_id: c.chatId,
+        text,
+        protect_content: true,
+      });
+      const done = (ok: boolean) =>
+        say(
+          ok
+            ? "Решение сохранено."
+            : "Заявка уже обработана или действие пока недоступно.",
+        );
+      if (cb) {
+        if (
+          !cb.id ||
+          String(message.from?.id) !== c.staffBotId ||
+          message.from?.is_bot !== true
+        )
+          return { ok: true };
+        if (
+          !cb.data ||
+          !message.reply_markup?.inline_keyboard?.some(
+            (row) =>
+              Array.isArray(row) &&
+              row.some((button) => button?.callback_data === cb.data),
+          )
+        )
+          return { ok: true };
+        const match = actionPattern.exec(cb.data);
+        if (!match) return { ok: true };
+        const [, action, id] = match;
+        if (!id) return { ok: true };
+        if (action === "reject" || action === "request_docs") {
+          const question =
+            action === "reject"
+              ? "Укажите причину отказа"
+              : "Укажите, какие документы нужны";
+          return {
+            ...say(
+              question +
+                " ответом на это сообщение.\n[ЛМ " +
+                action +
+                " " +
+                id +
+                " " +
+                actorId +
+                "]",
+            ),
+            reply_markup: { force_reply: true },
+          };
+        }
+        if (action === "paid")
+          return {
+            ...say(
+              "Подтвердите, что деньги по заявке " + id + " уже переведены.",
+            ),
+            reply_markup: {
+              inline_keyboard: [
+                [
+                  {
+                    text: "Подтверждаю перевод",
+                    callback_data: "lm:confirm_paid:" + id,
+                  },
+                ],
+              ],
+            },
+          };
+        if (action === "confirm_paid")
+          return done(await c.markPaid(id, actorId));
+        return done(await c.decide(id, "approve", "", actorId));
+      }
+      const parent = message.reply_to_message;
+      if (
+        String(parent?.from?.id) !== c.staffBotId ||
+        parent?.from?.is_bot !== true
+      )
+        return { ok: true };
+      const match = promptPattern.exec(parent.text ?? "");
+      if (!match || match[3] !== actorId || !match[2]) return { ok: true };
+      const reason = message.text?.trim();
+      if (!reason || reason.length > 500)
+        return say("Ответьте на исходный запрос текстом от 1 до 500 символов.");
+      return done(
+        await c.decide(
+          match[2],
+          match[1] === "reject" ? "reject" : "request_docs",
+          reason,
+          actorId,
+        ),
+      );
+    },
+  );
+};

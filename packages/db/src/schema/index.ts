@@ -66,3 +66,4 @@ export * from "./early-bird-runtime.js";
 export * from "./early-bird-launch-kit.js";
 
 export * from "./public-expert-payments.js";
+export * from "./lead-manager.js";

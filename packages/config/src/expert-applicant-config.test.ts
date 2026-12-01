@@ -106,3 +106,25 @@ it("keeps verification form default-off and requires dedicated applicant configu
     loadEnv({ ...enabled, EXPERT_VERIFICATION_FORM_ENABLED: "1" }),
   ).toThrow("resident_verification_configuration_required");
 });
+
+it("enables the LM branch only with an explicit switch and an optional HTTPS contract", () => {
+  const url = "https://ii-tonya.ru/assets/templates/lm_contract_draft.pdf";
+  expect(
+    loadEnv({
+      ...enabled,
+      WAITLIST_LM_ENABLED: "true",
+      WAITLIST_LM_CONTRACT_URL: url,
+    }).expertApplicant,
+  ).toMatchObject({
+    waitlistLmEnabled: true,
+    waitlistLmContractUrl: url,
+  });
+  expect(() => loadEnv({ ...enabled, WAITLIST_LM_ENABLED: "oops" })).toThrow();
+  expect(() =>
+    loadEnv({
+      ...enabled,
+      WAITLIST_LM_ENABLED: "true",
+      WAITLIST_LM_CONTRACT_URL: "http://example.org/form.pdf",
+    }),
+  ).toThrow();
+});

@@ -7,6 +7,8 @@ export interface ExpertApplicantConfig {
   telegramChannelUrl?: string;
   waitlistV4Enabled?: boolean;
   waitlistPrivacyUrl?: string;
+  waitlistLmEnabled?: boolean;
+  waitlistLmContractUrl?: string;
   guideFileId?: string;
   giftBannerFileId?: string;
 }
@@ -64,6 +66,15 @@ export function readExpertApplicantConfig(
   if (!["true", "false"].includes(enabled))
     throw new Error("expert_applicant_configuration_invalid");
   if (enabled !== "true") return undefined;
+  const lmEnabled = source.WAITLIST_LM_ENABLED ?? "false";
+  if (!["true", "false"].includes(lmEnabled))
+    throw new Error("waitlist_lm_configuration_invalid");
+  const contractUrl = source.WAITLIST_LM_CONTRACT_URL?.trim();
+  if (lmEnabled === "true" && contractUrl) {
+    const url = URL.parse(contractUrl);
+    if (!url || url.protocol !== "https:" || url.username || url.password)
+      throw new Error("waitlist_lm_contract_url_invalid");
+  }
   const guideFileId = source.EXPERT_PROMO_GUIDE_FILE_ID?.trim();
   const config = {
     ...(source.EXPERT_PROMO_TELEGRAM_BOT_TOKEN
@@ -79,6 +90,10 @@ export function readExpertApplicantConfig(
       : {}),
     ...(source.WAITLIST_FUNNEL_V4_ENABLED === "true"
       ? { waitlistV4Enabled: true }
+      : {}),
+    ...(lmEnabled === "true" ? { waitlistLmEnabled: true } : {}),
+    ...(lmEnabled === "true" && contractUrl
+      ? { waitlistLmContractUrl: contractUrl }
       : {}),
     ...(guideFileId ? { guideFileId } : {}),
     ...(source.EXPERT_PROMO_GIFT_BANNER_FILE_ID

@@ -1,0 +1,249 @@
+export type LmEvent = {
+  id: string;
+  kind: string;
+  tg_user_id: string;
+  request_id: string;
+  payload: Record<string, unknown>;
+};
+export interface LmDestinations {
+  staffToken: string;
+  promoToken: string;
+  chatId: string;
+}
+
+const fileLimit = 20 * 1024 * 1024;
+type BotResult = {
+  file_path?: string;
+  file_size?: number;
+  message_id?: number;
+};
+async function callBot(
+  send: typeof fetch,
+  token: string,
+  method: string,
+  body: Record<string, unknown> | FormData,
+): Promise<BotResult> {
+  const options =
+    body instanceof FormData
+      ? { body }
+      : {
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        };
+  const response = await send(
+    "https://api.telegram.org/bot" + token + "/" + method,
+    {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(15000),
+      ...options,
+    },
+  );
+  const result = (await response.json()) as {
+    ok?: boolean;
+    result?: BotResult;
+  };
+  if (!response.ok || result.ok !== true || !result.result)
+    throw new Error("lm_telegram_delivery_failed");
+  return result.result;
+}
+
+async function relayScan(
+  event: LmEvent,
+  d: LmDestinations,
+  send: typeof fetch,
+  keyboard: object,
+) {
+  const p = event.payload;
+  const file = await callBot(send, d.promoToken, "getFile", {
+    file_id: p.file_id,
+  });
+  const path = file.file_path ?? "";
+  if (
+    !/^(?:documents|photos)\/[a-zA-Z0-9_-]+\.[a-zA-Z0-9]{1,6}$/u.test(path) ||
+    !Number.isSafeInteger(file.file_size) ||
+    !file.file_size ||
+    file.file_size > fileLimit
+  )
+    throw new Error("lm_scan_invalid");
+  // A file_id is scoped to the uploading bot. Only the bytes cross to the staff bot.
+  const response = await send(
+    "https://api.telegram.org/file/bot" + d.promoToken + "/" + path,
+    {
+      redirect: "error",
+      signal: AbortSignal.timeout(15000),
+    },
+  );
+  if (!response.ok || !response.body) throw new Error("lm_scan_unavailable");
+  const reader = response.body.getReader();
+  const chunks: BlobPart[] = [];
+  let length = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    length += value.length;
+    if (length > fileLimit) {
+      await reader.cancel();
+      throw new Error("lm_scan_too_large");
+    }
+    chunks.push(Uint8Array.from(value));
+  }
+  if (!length) throw new Error("lm_scan_empty");
+  const blob = new Blob(chunks);
+  const bytes = Buffer.from(await blob.slice(0, 8).arrayBuffer());
+  const extension =
+    bytes.subarray(0, 5).toString() === "%PDF-"
+      ? "pdf"
+      : bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))
+        ? "jpg"
+        : bytes.equals(
+              Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+            )
+          ? "png"
+          : undefined;
+  if (!extension) throw new Error("lm_scan_type_invalid");
+  const form = new FormData();
+  form.set("chat_id", d.chatId);
+  form.set("protect_content", "true");
+  form.set(
+    "caption",
+    "Подписанный договор ЛМ. Проверьте подписи.\n" +
+      String(p.full_name ?? "") +
+      "\nЗаявка " +
+      event.request_id,
+  );
+  form.set("document", blob, "contract." + extension);
+  form.set("reply_markup", JSON.stringify(keyboard));
+  await callBot(send, d.staffToken, "sendDocument", form);
+}
+
+export async function deliverLmEvent(
+  e: LmEvent,
+  d: LmDestinations,
+  send: typeof fetch = globalThis.fetch,
+): Promise<void> {
+  const p = e.payload;
+  const button = (text: string, callback_data: string) => ({
+    text,
+    callback_data,
+  });
+  const staffAction = (text: string, action: string) =>
+    button(
+      text,
+      "lm:" + action + ":" + (e.kind === "staff_payout" ? e.request_id : e.id),
+    );
+  const contractKeyboard = {
+    inline_keyboard: [
+      [
+        staffAction("Одобрить договор", "approve"),
+        staffAction("Отклонить", "reject"),
+      ],
+      [staffAction("Запросить документы", "request_docs")],
+    ],
+  };
+  if (e.kind === "staff_scan") {
+    await relayScan(e, d, send, contractKeyboard);
+    return;
+  }
+  const lines = [
+    ["ФИО", p.full_name],
+    ["ИНН", p.inn],
+    ["Статус", p.tax_status],
+    ["Регион", p.region],
+    ["Почта", p.email],
+    ["Телефон", p.phone],
+  ]
+    .filter(([, value]) => value != null && value !== "")
+    .map(([k, v]) => k + ": " + v);
+  let text: string;
+  let keyboard: { inline_keyboard: ReturnType<typeof button>[][] } | undefined;
+  switch (e.kind) {
+    case "staff_contract":
+      text = [
+        "Новая заявка на договор ЛМ " + e.request_id,
+        "Telegram ID: " + e.tg_user_id,
+        ...lines,
+        "Ожидаем скан подписанного договора.",
+      ].join("\n");
+      keyboard = {
+        inline_keyboard: [
+          [
+            staffAction("Отклонить", "reject"),
+            staffAction("Запросить документы", "request_docs"),
+          ],
+        ],
+      };
+      break;
+    case "staff_help":
+      text = [
+        "Нужна помощь при оформлении ЛМ.",
+        "Telegram ID: " + e.tg_user_id,
+        ...lines,
+      ].join("\n");
+      break;
+    case "staff_payout":
+      text = [
+        "Выплата ЛМ " + String(p.full_name ?? ""),
+        "Заявка " + e.request_id,
+        "Сумма: " + p.amount + " ₽",
+        "Реквизиты: " +
+          (typeof p.details === "string"
+            ? p.details
+            : Object.values((p.details ?? {}) as Record<string, unknown>).join(
+                " · ",
+              )),
+      ].join("\n");
+      keyboard = {
+        inline_keyboard: [[staffAction("Отметить перевод", "paid")]],
+      };
+      break;
+    case "promo_approved":
+      text =
+        "✅ Договор одобрен! Теперь начисления фиксируются официально. Минимальная сумма выплаты — 10 000 ₽.";
+      keyboard = { inline_keyboard: [[button("Мои результаты", "lm:stats")]] };
+      break;
+    case "promo_rejected":
+      text =
+        "Менеджер отклонил заявку. Причина: " +
+        p.reason +
+        "\nИсправьте данные и нажмите «Оформить снова».";
+      keyboard = {
+        inline_keyboard: [[button("Оформить снова", "lm:contract")]],
+      };
+      break;
+    case "promo_docs":
+      text =
+        "Менеджер запросил дополнительные документы. " +
+        p.reason +
+        "\nНажмите «Прислать документы», затем отправьте исправленный файл в этот чат.";
+      keyboard = {
+        inline_keyboard: [[button("Прислать документы", "lm:contract")]],
+      };
+      break;
+    case "promo_paid":
+      text = "💸 Выплата произведена. Остаток на счёте: " + p.balance + " ₽.";
+      break;
+    case "promo_threshold":
+      text = "🎉 Достигнут порог выплаты! На счёте " + p.balance + " ₽.";
+      keyboard = {
+        inline_keyboard:
+          p.status === "CONTRACTED"
+            ? [
+                [button("Оформить выплату", "lm:payout")],
+                [button("Продолжить работу", "lm:menu")],
+              ]
+            : [[button("Оформить договор", "lm:contract")]],
+      };
+      break;
+    default:
+      throw new Error("lm_event_unsupported");
+  }
+  const staff = e.kind.startsWith("staff_");
+  await callBot(send, staff ? d.staffToken : d.promoToken, "sendMessage", {
+    chat_id: staff ? d.chatId : e.tg_user_id,
+    text,
+    protect_content: true,
+    link_preview_options: { is_disabled: true },
+    ...(keyboard ? { reply_markup: keyboard } : {}),
+  });
+}

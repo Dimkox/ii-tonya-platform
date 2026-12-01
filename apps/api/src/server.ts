@@ -1,3 +1,4 @@
+import { createLmStaffComposition } from "./lm-staff-composition.js";
 import {
   resolveIntegrationBoundaries,
   type IntegrationBoundaryCapabilities,
@@ -886,8 +887,10 @@ export const createDefaultLifecycle = (
             },
           )
         : undefined;
+    const lmStaff = createLmStaffComposition(db, config, process.env);
     return {
       config,
+      ...(lmStaff ? { lmStaff } : {}),
       ...(expertManagerTelegram ? { expertManagerTelegram } : {}),
       ...(clientAccountQueries ? { clientAccountQueries } : {}),
       ...(expertResidencyLifecycle ? { expertResidencyLifecycle } : {}),

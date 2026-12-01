@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import * as ts from "typescript";
 
-export const PAYMENT_SCOPE_MAX_TRACKED_FILES = 5_000;
+export const PAYMENT_SCOPE_MAX_INSPECTED_FILES = 5_000;
 export const PAYMENT_SCOPE_MAX_FILE_BYTES = 1_048_576;
 
 export const EXPERT_RESIDENCY_ALLOWED_PATHS = new Set([
@@ -144,6 +144,10 @@ export const SANDBOX_PAYMENT_ALLOWED_RELATIONS = new Set([
 ]);
 
 export const EXPERT_RESIDENCY_ALLOWED_MIGRATION_PATHS = new Set([
+  "packages/db/migrations/0093_lead_manager.sql",
+  "packages/db/migrations/meta/0093_snapshot.json",
+  "packages/db/migrations/state/0093_manifest.json",
+  "packages/db/migrations/state/0093_sql_objects.json",
   "packages/db/migrations/0090_planerka_test_purge.sql",
   "packages/db/migrations/meta/0090_snapshot.json",
   "packages/db/migrations/state/0090_manifest.json",
@@ -552,6 +556,7 @@ export const EXPERT_RESIDENCY_ALLOWED_ROUTES = new Set([
   "/v1/admin/expert-verification/:applicationId/review-recovery",
 
   "/v1/webhooks/telegram/expert-promo/:botKey",
+  "/v1/webhooks/telegram/lm-staff",
   // Exact Phase0 inventory; rationale: docs/spec/phase0-guard-registration-audit.md.
   "/v1/expert/browser/residency/checkouts",
   "/v1/expert/browser/residency/quotes",
@@ -644,7 +649,7 @@ const approvedPaymentBoundaryHashes = new Map([
   ],
   [
     "packages/db/src/schema/index.ts",
-    "c7e55802f066bdd3eaf113e5ced74dfe476b10d709ff0af3f55ce7d4370dac65",
+    "f6b4ddd03151b2bdc3ea184311a2380b060e3d9c48365c9196c3393ba713432b",
   ],
   [
     "apps/api/src/routes/public-client-catalog.ts",
@@ -899,7 +904,7 @@ const approvedAutomationArtifactHashes = new Map([
   ],
   [
     "apps/api/src/server.ts",
-    "f3b39d195d4f950cc95c1f81450897419dee7f969648f4467b80acc2e0f34662",
+    "24dbcd94ec1730a27e3e776e0cace1dca5af2252f700867f165b2103f657b337",
   ],
 
   [
@@ -1534,6 +1539,22 @@ const approvedDependencySpecifiers = new Map([
   ["zod", "^4.6.6"],
 ]);
 const approvedMigrationHashes = new Map([
+  [
+    "packages/db/migrations/0093_lead_manager.sql",
+    "050070aca849e4e29c118368fa1dc8e3dfea306bd0373f3ba22cae26725f3ca9",
+  ],
+  [
+    "packages/db/migrations/meta/0093_snapshot.json",
+    "2109ed33e363e1ce8efb6cb5217726d3f1ec5c0e8971f379da059b94d3b9304b",
+  ],
+  [
+    "packages/db/migrations/state/0093_manifest.json",
+    "c78e199af897c412d323a5c1e55ced4d40cb78f734974f4c43f1993fcfccb1b6",
+  ],
+  [
+    "packages/db/migrations/state/0093_sql_objects.json",
+    "e98f37625ae69814e6fe8f586a7b4b0890a7badf326a22297168fe4dcc50336f",
+  ],
   [
     "packages/db/migrations/0088_expert_promo_funnel_gift_timer.sql",
     "2301c780930e94580d769581dacd1c97060aa9a3956984667c420d8cf09b0497",
@@ -2685,7 +2706,7 @@ const approvedMigrationHashes = new Map([
   ],
   [
     "packages/db/migrations/meta/_journal.json",
-    "7df35fbf8206314575dff0e0e2236dd9c821297dea0812d265d4465efb369b50",
+    "6905a31de81ded76c6cd1071d8ee2d9ff9716dcdc61b9eaf3ee14402f5e63268",
   ],
   [
     "packages/db/migrations/0091_expert_service_offer.sql",
@@ -2713,6 +2734,16 @@ const approvedMigrationHashes = new Map([
   ],
 ]);
 const approvedDatabaseRelations = new Set([
+  "partners_lm_temp",
+  "lm_contract_requests",
+  "partners_lm_active",
+  "lm_attributions",
+  "lm_payout_requests",
+  "lm_commissions_log",
+  "lm_events",
+  "lm_promo_dialogs",
+  "lm_promo_updates",
+  "lm_verified_commission_sources",
   // Exact correction inventory; docs/spec/residency-offer-corrections-guard-registration.md.
   "expert_application_material_jobs",
   "expert_application_promo_confirmations",
@@ -3910,6 +3941,8 @@ export function isApprovedLargeScopeArtifact(
   read: () => string,
 ): boolean {
   const approvedSizes = new Map<string, number>([
+    ["packages/db/migrations/meta/0093_snapshot.json", 1239143],
+    ["packages/db/migrations/state/0093_sql_objects.json", 1951623],
     ["packages/db/migrations/meta/0092_snapshot.json", 1205628],
     ["packages/db/migrations/state/0092_sql_objects.json", 1896391],
     ["packages/db/migrations/meta/0091_snapshot.json", 1204804],

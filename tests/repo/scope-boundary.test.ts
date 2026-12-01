@@ -14,7 +14,7 @@ import {
   isPaymentScopeInspectionPath,
   isApprovedLargeScopeArtifact,
   PAYMENT_SCOPE_MAX_FILE_BYTES,
-  PAYMENT_SCOPE_MAX_TRACKED_FILES,
+  PAYMENT_SCOPE_MAX_INSPECTED_FILES,
 } from "./support/payment-scope-boundary.js";
 import { findProjectionCommandRouteViolations } from "./support/projection-command-route-boundary.js";
 
@@ -547,13 +547,16 @@ describe("MVP scope boundary", () => {
     })
       .split("\0")
       .filter(Boolean);
-    expect(tracked.length).toBeLessThanOrEqual(PAYMENT_SCOPE_MAX_TRACKED_FILES);
+    // git enumeration is bounded by maxBuffer. Apply the inspection budget to
+    // all in-scope paths before any content is opened; never truncate this list.
+    const inspected = tracked.filter(isPaymentScopeInspectionPath);
+    expect(inspected.length).toBeLessThanOrEqual(
+      PAYMENT_SCOPE_MAX_INSPECTED_FILES,
+    );
 
     const violations: string[] = [];
-    for (const path of tracked.filter(
-      (candidate) =>
-        existsSync(candidate) && isPaymentScopeInspectionPath(candidate),
-    )) {
+    for (const path of inspected) {
+      if (!existsSync(path)) continue;
       const size = statSync(path).size;
       if (
         size > PAYMENT_SCOPE_MAX_FILE_BYTES &&

@@ -267,6 +267,24 @@ const HAND_SQL_FUNCTIONS = [
   "expert_sales_receipt_authority",
   "expert_sales_selection_source",
   "hashtags_synonyms_valid",
+  "lm_accrue",
+  "lm_attribute",
+  "lm_consent",
+  "lm_decide_contract",
+  "lm_erase",
+  "lm_help",
+  "lm_identity_added",
+  "lm_mark_paid",
+  "lm_partner_role_changed",
+  "lm_profile",
+  "lm_reconcile_commissions",
+  "lm_registration_added",
+  "lm_request_payout",
+  "lm_settlement_processed",
+  "lm_submit_contract",
+  "lm_sync_role",
+  "lm_upload_scan",
+  "lm_wave_settlement_processed",
   "lock_and_reject_selarti_budget_policy_overlap",
   "lock_partner_policy_window",
   "owner_test_pricing_grant_guard",
@@ -546,6 +564,12 @@ const HAND_SQL_TRIGGERS = [
   "expert_verification_decisions_source",
   "human_escalations_append_only",
   "human_escalations_transition_integrity",
+  "lm_deferred_settlement_processed",
+  "lm_identity_added",
+  "lm_partner_role_changed",
+  "lm_registration_added",
+  "lm_settlement_processed",
+  "lm_wave_settlement_processed",
   "message_ledger_admin_provenance",
   "message_ledger_entries_append_only",
   "message_packages_append_only",
@@ -661,6 +685,7 @@ const HAND_SQL_VIEWS = [
   "early_bird_deferred_onboarded",
   "early_bird_effective_coverages",
   "hashtags_taxonomy",
+  "lm_verified_commission_sources",
   "package_balances",
   "resident_sales_application",
   "resident_workspace_access",
@@ -729,7 +754,7 @@ describe("migration history integrity", () => {
         .filter((entry) => existsSync(snapshotPath(entry.idx)))
         .map((entry) => entry.idx),
     );
-    expect(newest).toBe(92);
+    expect(newest).toBe(93);
     expect(newest).toBeLessThanOrEqual(
       Math.max(...journal.entries.map((entry) => entry.idx)),
     );
@@ -868,8 +893,8 @@ describe("migration history integrity", () => {
       { tables: declared.size, onlyDeclared, onlyMigrated },
       "every pgTable must be created by a migration and every migrated table must be declared",
     ).toEqual({ tables: migrated.size, onlyDeclared: [], onlyMigrated: [] });
-    // Native lifecycle plus early-bird policy tables.
-    expect(declared.size).toBe(283);
+    // Includes the nine partner programme tables introduced in migration 0093.
+    expect(declared.size).toBe(292);
   });
 });
 
@@ -927,5 +952,44 @@ it("binds the two nullable reminder receipt columns to migration 0092 and its Po
   });
   expect(table.checkConstraints.expert_promo_message6_receipt.value).toBe(
     receipt.expression,
+  );
+});
+it("binds the LM catalogue and verified settlement sources to the 0093 migration", () => {
+  const read = (path: string) =>
+    JSON.parse(readFileSync(`${MIGRATIONS}/${path}`, "utf8"));
+  const sha = (path: string) =>
+    createHash("sha256")
+      .update(readFileSync(`${MIGRATIONS}/${path}`))
+      .digest("hex");
+  const manifest = read("state/0093_manifest.json");
+  const snapshot = read("meta/0093_snapshot.json");
+  expect(manifest.migrations.slice(0, -1)).toEqual(
+    read("state/0092_manifest.json").migrations,
+  );
+  expect(manifest.migrations.at(-1)).toEqual({
+    idx: 93,
+    tag: "0093_lead_manager",
+    sha256: sha("0093_lead_manager.sql"),
+  });
+  expect(manifest.databaseVersion).toBe("170005");
+  expect(manifest.snapshotSha256).toBe(sha("meta/0093_snapshot.json"));
+  expect(manifest.sqlObjectsSha256).toBe(sha("state/0093_sql_objects.json"));
+  expect(snapshot.prevId).toBe(read("meta/0092_snapshot.json").id);
+  const ledger = snapshot.tables["public.lm_commissions_log"];
+  for (const column of [
+    "first_settlement_id",
+    "wave_intent_id",
+    "deferred_invoice_id",
+  ]) {
+    expect(ledger.columns[column]).toMatchObject({
+      type: "uuid",
+      notNull: false,
+    });
+    expect(
+      ledger.uniqueConstraints[`lm_commissions_log_${column}_key`].columns,
+    ).toEqual([column]);
+  }
+  expect(ledger.checkConstraints.lm_commissions_log_check.value).toBe(
+    "num_nonnulls(first_settlement_id, wave_intent_id, deferred_invoice_id) = 1",
   );
 });

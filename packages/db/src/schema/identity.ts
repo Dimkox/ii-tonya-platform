@@ -30,6 +30,8 @@ const mutableTimestamps = {
 export const users = pgTable(
   "users",
   {
+    hasLmRole: boolean("has_lm_role").notNull().default(false),
+    lmStatus: text("lm_status").notNull().default("NONE"),
     currentVerificationStage: text("current_verification_stage")
       .notNull()
       .default("NONE"),
@@ -38,6 +40,10 @@ export const users = pgTable(
     ...mutableTimestamps,
   },
   (table) => [
+    check(
+      "users_lm_status_check",
+      sql`${table.lmStatus} IN ('NONE','GUEST','PENDING_APPROVAL','CONTRACTED','TERMINATED')`,
+    ),
     check(
       "users_current_verification_stage_check",
       sql`${table.currentVerificationStage} IN ('NONE','FORM_FILLING','AUTO_CHECK','MANAGER_REVIEW','DONE')`,
