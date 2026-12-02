@@ -45,10 +45,17 @@ export async function migrateDb(
     // The guest runtime can resume on the reviewed payout schema. Every
     // earlier migration must still match this release's full journal.
     const payoutReview = applied.rows[95];
+    const cardDestination = applied.rows[96];
+    const reviewedTip =
+      applied.rows.length === 96 ||
+      (applied.rows.length === 97 &&
+        cardDestination?.hash ===
+          "83ac9c93ca179e4bd4bfb83f870f64edf8c8ea8e4d26aa375273ff5b8d5408ae" &&
+        cardDestination.created_at === "1793152800027");
     if (
       presence.rows[0]?.existing &&
       expected.length === 95 &&
-      applied.rows.length === 96 &&
+      reviewedTip &&
       payoutReview?.hash ===
         "f39dae0c35f64a524978cbaa03780fdb2547823ce4a00e6998ab7bb2ec537604" &&
       payoutReview.created_at === "1793152800026" &&
