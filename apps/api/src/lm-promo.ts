@@ -42,6 +42,14 @@ export function createLmPromo(db: DrizzleDb, contractUrl?: string) {
         : { step: "idle", attempts: 0, draft: {} };
       const value = async <T>(query: SQL): Promise<T> =>
         (await tx.execute<{ value: T }>(query)).rows[0]!.value;
+      // Preview and confirmation both resolve the current partner under the erasure lock.
+      const lastPaid = sql`select r.request_id, r.recipient_details_snapshot as details
+        from lm_payout_requests r join partners_lm_temp p on p.id=r.partner_id
+        where p.is_current and p.status='CONTRACTED' and p.tg_user_id=${uid}::bigint
+          and r.status='PAID'
+        order by r.processed_at desc, r.request_id desc limit 1`;
+      const validAccount = sql`details->>'account' ~ '^[0-9]{20}$'
+        and length(trim(details->>'bank')) between 1 and 160`;
       const result = await lmDialog(
         input,
         d,
@@ -66,6 +74,16 @@ export function createLmPromo(db: DrizzleDb, contractUrl?: string) {
             value<boolean>(
               sql`select lm_upload_scan(${uid}::bigint,${id}::uuid,${media.fileId},${media.kind}) as value`,
             ),
+          previousAccount: () =>
+            value<{ id: string; suffix: string } | null>(sql`select (
+              select jsonb_build_object('id',request_id,'suffix',right(details->>'account',4))
+              from (${lastPaid}) paid where ${validAccount}
+            ) as value`),
+          reuseAccount: (id, terminate) =>
+            value<string | null>(sql`select (
+              select lm_request_payout(${uid}::bigint,details,${terminate})
+              from (${lastPaid}) paid where request_id=${id}::uuid and ${validAccount}
+            ) as value`),
           payout: (details, terminate) =>
             value<string | null>(
               sql`select lm_request_payout(${uid}::bigint,${JSON.stringify(details)}::jsonb,${terminate}) as value`,

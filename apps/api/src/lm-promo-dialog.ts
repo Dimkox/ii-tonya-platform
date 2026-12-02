@@ -41,6 +41,8 @@ export interface LmActions {
   submit(fields: Record<string, string>): Promise<string | null>;
   upload(id: string, media: ResidentDocument): Promise<boolean>;
   help(fields: Record<string, string>): Promise<string | null>;
+  previousAccount(): Promise<{ id: string; suffix: string } | null>;
+  reuseAccount(id: string, terminate: boolean): Promise<string | null>;
   payout(
     details: Record<string, string>,
     terminate: boolean,
@@ -365,10 +367,49 @@ export async function lmDialog(
         [back],
       );
     }
+    const previous = await actions.previousAccount();
+    if (previous) {
+      const prompt = String(input.updateId);
+      setStep(d, "previous_account", {
+        terminate: String(action === "terminate"),
+        previous: previous.id,
+        prompt,
+      });
+      return say(
+        "Использовать счёт •••• " +
+          previous.suffix +
+          " из последней оплаченной заявки?",
+        [
+          [btn("Подтверждаю этот счёт", "reuse_" + prompt)],
+          [btn("Ввести новые реквизиты", "new_account_" + prompt)],
+          back,
+        ],
+      );
+    }
     setStep(d, "account", { terminate: String(action === "terminate") });
     return say("Введите номер банковского счёта для выплаты (20 цифр).", [
       back,
     ]);
+  }
+  if (
+    d.step === "previous_account" &&
+    p.status === "CONTRACTED" &&
+    d.draft.prompt
+  ) {
+    if (action === "new_account_" + d.draft.prompt) {
+      setStep(d, "account", { terminate: d.draft.terminate! });
+      return say("Введите номер банковского счёта для выплаты (20 цифр).", [
+        back,
+      ]);
+    }
+    if (action === "reuse_" + d.draft.prompt) {
+      const id = await actions.reuseAccount(
+        d.draft.previous!,
+        d.draft.terminate === "true",
+      );
+      setStep(d, "idle");
+      return payoutResult(id);
+    }
   }
   if (action)
     return say("Кнопка уже не действует. Откройте актуальное меню.", [back]);
@@ -386,12 +427,7 @@ export async function lmDialog(
       d.draft.terminate === "true",
     );
     setStep(d, "idle");
-    return say(
-      id
-        ? "Заявка на выплату передана менеджеру. После перевода придёт уведомление."
-        : "Сейчас оформить заявку невозможно. Проверьте баланс и текущие заявки.",
-      [back],
-    );
+    return payoutResult(id);
   }
   if (d.step === "scan") {
     const m = input.media;
@@ -477,4 +513,13 @@ function contractDocument(url?: string): LmResult {
         buttons: [back],
       }
     : say("Шаблон договора временно недоступен. Попробуйте позже.", [back]);
+}
+
+function payoutResult(id: string | null) {
+  return say(
+    id
+      ? "Заявка на выплату передана менеджеру. После перевода придёт уведомление."
+      : "Сейчас оформить заявку невозможно. Проверьте баланс и текущие заявки.",
+    [back],
+  );
 }

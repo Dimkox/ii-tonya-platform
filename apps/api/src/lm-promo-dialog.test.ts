@@ -53,6 +53,10 @@ function session(profile: LmProfile | null = guest) {
     attribute: vi.fn(async () => true),
     upload: vi.fn(async () => true),
     help: vi.fn(async () => "help-id"),
+    previousAccount: vi.fn(
+      async (): Promise<{ id: string; suffix: string } | null> => null,
+    ),
+    reuseAccount: vi.fn(async () => "payout-id"),
     payout: vi.fn(async () => "payout-id"),
   } satisfies LmActions;
   let updateId = 0;
@@ -244,4 +248,40 @@ it("offers separate shareable invitations carrying this partner's code", async (
     kind: "message",
     text: expect.not.stringContaining("?start="),
   });
+});
+it("offers only a masked previous account and binds confirmation to this prompt", async () => {
+  const { d, a, send } = session({
+    ...guest,
+    status: "CONTRACTED",
+    available: 10000,
+  });
+  a.previousAccount.mockResolvedValue({ id: "paid-request", suffix: "1234" });
+  const result = await send("", "lm:payout");
+  expect(result).toMatchObject({ text: expect.stringContaining("•••• 1234") });
+  expect(d.draft).toEqual({
+    terminate: "false",
+    previous: "paid-request",
+    prompt: "1",
+  });
+  await send("", "lm:reuse_0");
+  expect(a.reuseAccount).not.toHaveBeenCalled();
+  await send("", "lm:reuse_1");
+  expect(a.reuseAccount).toHaveBeenCalledWith("paid-request", false);
+  await send("", "lm:reuse_1");
+  expect(a.reuseAccount).toHaveBeenCalledTimes(1);
+});
+
+it("allows entering new details for a final payout without reusing the paid account", async () => {
+  const { a, send } = session({ ...guest, status: "CONTRACTED" });
+  a.previousAccount.mockResolvedValue({ id: "paid-request", suffix: "1234" });
+  await send("/stop");
+  await send("", "lm:terminate");
+  await send("", "lm:new_account_2");
+  await send("40700815000000000000");
+  await send("Банк");
+  expect(a.payout).toHaveBeenCalledWith(
+    { account: "40700815000000000000", bank: "Банк" },
+    true,
+  );
+  expect(a.reuseAccount).not.toHaveBeenCalled();
 });
