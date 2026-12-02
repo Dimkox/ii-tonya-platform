@@ -487,9 +487,9 @@
     {
       "idx": 96,
       "tag": "0096_lead_manager_card_destination",
-      "sha256": "1a739886f58b3d12c8ffd2401613ed9efe0cd9ed824d3e4c9cea14ca24506faa"
+      "sha256": "83ac9c93ca179e4bd4bfb83f870f64edf8c8ea8e4d26aa375273ff5b8d5408ae"
     }
   ],
-  "snapshotSha256": "4c61ccac2e9fd90140c7aef1b6f69d95aaba307fd6ff9a19e7adb4476c3c12aa",
-  "sqlObjectsSha256": "e485d8c3faa8f68fece1cb9844fb9cd237113db31941956cde58826c2fdebe01"
+  "snapshotSha256": "f5a3e32c3b60cd9349f70ad965e504f14915e8d6272211638e12afd213cb7f41",
+  "sqlObjectsSha256": "f40228db584e85fc34a998c63dd4271aae5848f234f782d4437d1a25aa92bfdf"
 }

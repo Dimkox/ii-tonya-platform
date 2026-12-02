@@ -916,7 +916,7 @@ const approvedAutomationArtifactHashes = new Map([
   ],
   [
     "apps/api/src/server.ts",
-    "e346d1cb0f3f4796d372ea18f8916f02258863071f1458965d5016dc58e93a38",
+    "9c6041faadaefedcfb7ff29a356517dadac5472b9eca0ae9fb1b3456f961be10",
   ],
 
   [
@@ -1553,19 +1553,19 @@ const approvedDependencySpecifiers = new Map([
 const approvedMigrationHashes = new Map([
   [
     "packages/db/migrations/0096_lead_manager_card_destination.sql",
-    "1a739886f58b3d12c8ffd2401613ed9efe0cd9ed824d3e4c9cea14ca24506faa",
+    "83ac9c93ca179e4bd4bfb83f870f64edf8c8ea8e4d26aa375273ff5b8d5408ae",
   ],
   [
     "packages/db/migrations/meta/0096_snapshot.json",
-    "4c61ccac2e9fd90140c7aef1b6f69d95aaba307fd6ff9a19e7adb4476c3c12aa",
+    "f5a3e32c3b60cd9349f70ad965e504f14915e8d6272211638e12afd213cb7f41",
   ],
   [
     "packages/db/migrations/state/0096_manifest.json",
-    "2a9f2b04926bd3c8ba0c39b627c51f3e99c6aee4e919fab1aa6a97feb233d8ac",
+    "05d25e3377b98a514a8acc033b8c2886b5a3dd1ab29bb738af315b37b996e04e",
   ],
   [
     "packages/db/migrations/state/0096_sql_objects.json",
-    "e485d8c3faa8f68fece1cb9844fb9cd237113db31941956cde58826c2fdebe01",
+    "f40228db584e85fc34a998c63dd4271aae5848f234f782d4437d1a25aa92bfdf",
   ],
   [
     "packages/db/migrations/0095_lead_manager_payout_review.sql",
@@ -4001,8 +4001,8 @@ export function isApprovedLargeScopeArtifact(
   read: () => string,
 ): boolean {
   const approvedSizes = new Map<string, number>([
-    ["packages/db/migrations/meta/0096_snapshot.json", 1243769],
-    ["packages/db/migrations/state/0096_sql_objects.json", 1961291],
+    ["packages/db/migrations/meta/0096_snapshot.json", 1243926],
+    ["packages/db/migrations/state/0096_sql_objects.json", 1961854],
     ["packages/db/migrations/meta/0095_snapshot.json", 1241475],
     ["packages/db/migrations/state/0095_sql_objects.json", 1958476],
     ["packages/db/migrations/meta/0094_snapshot.json", 1239668],

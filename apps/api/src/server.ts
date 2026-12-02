@@ -821,9 +821,7 @@ export const createDefaultLifecycle = (
       db,
       config,
       {
-        ...(lm?.staff?.cardFormUrl
-          ? { cardFormUrl: lm.staff.cardFormUrl }
-          : {}),
+        ...(lm?.cards ? { cardFormLink: lm.cards.partnerLink } : {}),
         ...(earlyBirdWave ? { wave: earlyBirdWave } : {}),
         ...(applicantReceipt && config.payerReceipt
           ? {

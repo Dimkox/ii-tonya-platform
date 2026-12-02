@@ -9,6 +9,7 @@ ALTER TABLE partners_lm_active
     AND lm_card_last4 ~ '^[0-9]{4}$' AND length(lm_card_bank) BETWEEN 1 AND 160
     AND length(lm_card_envelope) BETWEEN 40 AND 256);
 ALTER TABLE lm_payout_requests
+  ADD COLUMN card_envelope text,
   ADD COLUMN card_submission_digest text UNIQUE,
   ADD COLUMN card_revealed_at timestamptz,
   ADD COLUMN card_revealed_by bigint,
@@ -49,9 +50,12 @@ BEGIN
   ELSE RETURN NULL;
   END IF;
   SELECT full_name INTO STRICT partner_name FROM partners_lm_active WHERE partner_id=p.id;
-  INSERT INTO lm_payout_requests(partner_id,amount_requested,recipient_details_snapshot,is_final)
-    VALUES(p.id,available,recipient,terminate)
+  INSERT INTO lm_payout_requests(partner_id,amount_requested,recipient_details_snapshot,is_final,card_envelope)
+    VALUES(p.id,available,recipient,terminate,
+      CASE WHEN recipient ? 'card_ref' THEN (SELECT lm_card_envelope FROM partners_lm_active WHERE partner_id=p.id) END)
     RETURNING request_id INTO request;
+  -- The only recoverable destination is on its request. Never retain staged inputs.
+  UPDATE partners_lm_active SET lm_card_id=NULL,lm_card_last4=NULL,lm_card_bank=NULL,lm_card_envelope=NULL WHERE partner_id=p.id AND lm_card_id IS NOT NULL;
   UPDATE lm_commissions_log SET payment_status='IN_BATCH',payout_batch_id=request
     WHERE partner_id=p.id AND payment_status='ACCRUED';
   IF terminate THEN
@@ -61,6 +65,43 @@ BEGIN
     jsonb_build_object('amount',available,'full_name',partner_name,'details',
       (SELECT recipient_details_snapshot FROM lm_payout_requests WHERE request_id=request)));
   RETURN request;
+END $$;
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION lm_decide_payout(request uuid, action text, reason_text text, actor bigint) RETURNS boolean LANGUAGE plpgsql AS $$
+DECLARE p partners_lm_temp%ROWTYPE; r lm_payout_requests%ROWTYPE; reserved numeric; partner_name text;
+BEGIN
+  IF actor IS NULL OR actor <= 0 OR action IS NULL OR action NOT IN ('approve','reject','bank_declined')
+    OR (action IN ('reject','bank_declined') AND (reason_text IS NULL OR length(trim(reason_text)) NOT BETWEEN 1 AND 500))
+    THEN RETURN false; END IF;
+  SELECT partner.* INTO p FROM partners_lm_temp partner JOIN lm_payout_requests pay ON pay.partner_id=partner.id
+    WHERE pay.request_id=request AND partner.is_current FOR UPDATE OF partner;
+  IF NOT FOUND THEN RETURN false; END IF;
+  SELECT * INTO r FROM lm_payout_requests WHERE request_id=request
+    AND status=CASE action WHEN 'bank_declined' THEN 'APPROVED_BY_ADMIN' ELSE 'REQUESTED' END FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  SELECT coalesce(sum(amount),0) INTO reserved FROM lm_commissions_log
+    WHERE payout_batch_id=request AND partner_id=p.id AND payment_status='IN_BATCH';
+  IF r.amount_requested<>reserved THEN RAISE EXCEPTION 'lm_payout_batch_inconsistent'; END IF;
+  IF action='approve' THEN
+    UPDATE lm_payout_requests SET status='APPROVED_BY_ADMIN',reviewed_at=clock_timestamp(),reviewed_by=actor
+      WHERE request_id=request;
+    SELECT full_name INTO STRICT partner_name FROM partners_lm_active WHERE partner_id=p.id;
+    INSERT INTO lm_events(kind,tg_user_id,request_id,payload) VALUES('staff_payout_approved',p.tg_user_id,request,
+      jsonb_build_object('amount',r.amount_requested,'full_name',partner_name,'details',r.recipient_details_snapshot));
+  ELSE
+    UPDATE lm_commissions_log SET payment_status='ACCRUED',payout_batch_id=NULL
+      WHERE payout_batch_id=request AND partner_id=p.id AND payment_status='IN_BATCH';
+    UPDATE lm_payout_requests SET status='REJECTED',card_envelope=NULL,
+      reviewed_at=coalesce(reviewed_at,clock_timestamp()), reviewed_by=coalesce(reviewed_by,actor),
+      bank_declined_at=CASE WHEN action='bank_declined' THEN clock_timestamp() END,
+      bank_declined_by=CASE WHEN action='bank_declined' THEN actor END
+      WHERE request_id=request;
+    -- The closure was conditional on the final transfer; no payment was made.
+    IF r.is_final THEN UPDATE partners_lm_temp SET status='CONTRACTED',unblock_date=NULL WHERE id=p.id; END IF;
+    INSERT INTO lm_events(kind,tg_user_id,request_id,payload) VALUES('promo_payout_rejected',p.tg_user_id,request,
+      jsonb_build_object('reason',trim(reason_text),'amount',reserved,'is_final',r.is_final));
+  END IF;
+  RETURN true;
 END $$;
 --> statement-breakpoint
 CREATE OR REPLACE FUNCTION lm_mark_paid(request uuid, actor bigint) RETURNS boolean LANGUAGE plpgsql AS $$
@@ -77,6 +118,7 @@ BEGIN
   IF r.amount_requested<>reserved THEN RAISE EXCEPTION 'lm_payout_batch_inconsistent'; END IF;
   UPDATE lm_commissions_log SET payment_status='PAID' WHERE payout_batch_id=request AND payment_status='IN_BATCH';
   UPDATE lm_payout_requests SET status='PAID',actor_tg=actor,processed_at=clock_timestamp() WHERE request_id=request;
+  UPDATE lm_payout_requests SET card_envelope=NULL WHERE partner_id=p.id AND card_envelope IS NOT NULL AND (request_id<>request OR r.is_final);
   IF r.is_final THEN
     UPDATE partners_lm_temp SET status='CLOSED' WHERE id=p.id;
     UPDATE partners_lm_active SET lm_card_id=NULL,lm_card_last4=NULL,lm_card_bank=NULL,lm_card_envelope=NULL WHERE partner_id=p.id;
@@ -95,7 +137,7 @@ BEGIN
     AND external_id=tg::text AND bot_key=scope_key;
   FOR p IN SELECT * FROM partners_lm_temp WHERE tg_user_id=tg AND bot_key=scope_key ORDER BY id FOR UPDATE
   LOOP
-    UPDATE lm_payout_requests SET recipient_details_snapshot='{}',
+    UPDATE lm_payout_requests SET recipient_details_snapshot='{}',card_envelope=NULL,
       status=CASE WHEN status IN ('REQUESTED','APPROVED_BY_ADMIN') THEN 'ERASED_REVIEW' ELSE status END WHERE partner_id=p.id;
     UPDATE partners_lm_active SET lm_card_id=NULL,lm_card_last4=NULL,lm_card_bank=NULL,lm_card_envelope=NULL,tg_user_id=NULL,full_name='',inn='',tax_status='',region='',email='',
       phone_number='',contract_scan_file_id='' WHERE partner_id=p.id;

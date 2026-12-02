@@ -20,8 +20,9 @@ const token = () =>
   Math.floor(100000 + Math.random() * 800000) +
   ":" +
   randomBytes(24).toString("hex");
-function launch(token: string, id: number) {
+function launch(token: string, id: number, extra: Record<string, string> = {}) {
   const params = new URLSearchParams({
+    ...extra,
     user: JSON.stringify({ id }),
     auth_date: String(Math.floor(Date.now() / 1000)),
     query_id: randomUUID(),
@@ -66,15 +67,34 @@ it("binds card admission, reservation, bank reveal and erasure to signed princip
   await app.register(lmCardRoutes, { cards });
   const proof = launch(promo, tg),
     reviewer = launch(staff, manager);
+  const ticket = (url: string) => new URL(url).searchParams.get("t")!;
+  const launchTickets = new Map<string, string>();
+  function formTicket(auth: string, body: Record<string, unknown>) {
+    const key = JSON.stringify([
+      auth,
+      body.op === "reveal" ? body.request : body.final === true,
+    ]);
+    if (!launchTickets.has(key))
+      launchTickets.set(
+        key,
+        ticket(
+          body.op === "reveal"
+            ? cards.staffLink(String(manager), String(body.request))
+            : cards.partnerLink(String(tg), body.final === true),
+        ),
+      );
+    return launchTickets.get(key)!;
+  }
   const post = async (
     auth: string,
     body: Record<string, unknown>,
     origin = "https://ii-tonya.ru",
+    signed = formTicket(auth, body),
   ) =>
     app.inject({
       method: "POST",
       url: "/v1/lm/cards",
-      headers: { "x-lm-launch": auth, origin },
+      headers: { "x-lm-launch": auth, "x-lm-ticket": signed, origin },
       payload: body,
     });
   try {
@@ -96,10 +116,13 @@ it("binds card admission, reservation, bank reveal and erasure to signed princip
     await db.execute(
       sql`select lm_decide_contract(${contract}::uuid,'approve',null,${manager}::bigint)`,
     );
-    const resident = await cluster.createUser();
-    await db.execute(
-      sql`insert into lm_commissions_log(partner_id,resident_user_id,wave_intent_id) select id,${resident}::uuid,gen_random_uuid() from partners_lm_temp where tg_user_id=${tg}`,
-    );
+    async function credit() {
+      const resident = await cluster.createUser();
+      await db.execute(
+        sql`insert into lm_commissions_log(partner_id,resident_user_id,wave_intent_id) select id,${resident}::uuid,gen_random_uuid() from partners_lm_temp where tg_user_id=${tg}`,
+      );
+    }
+    for (let i = 0; i < 10; i++) await credit();
     const pan = "4" + "1".repeat(15),
       submit = { op: "submit", pan, bank: "Тестовый банк", final: true };
     expect(normalizeLmCard(pan)).toBe(pan);
@@ -113,6 +136,40 @@ it("binds card admission, reservation, bank reveal and erasure to signed princip
     expect((await post(proof, submit)).json()).toEqual({ request });
     const reveal = { op: "reveal", request };
     expect((await post(reviewer, reveal)).statusCode).toBe(403);
+    expect(
+      (await post(launch(promo, tg, { chat_type: "group" }), { op: "info" }))
+        .statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await post(
+          proof,
+          { op: "info" },
+          undefined,
+          ticket(cards.partnerLink(String(manager), false)),
+        )
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await post(
+          proof,
+          submit,
+          undefined,
+          ticket(cards.partnerLink(String(tg), false)),
+        )
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await post(
+          reviewer,
+          reveal,
+          undefined,
+          ticket(cards.staffLink(String(manager), randomUUID())),
+        )
+      ).statusCode,
+    ).toBe(403);
     const stored =
       await db.execute(sql`select r.recipient_details_snapshot,a.lm_card_envelope,
       (select jsonb_agg(payload) from lm_events where request_id=r.request_id) events from lm_payout_requests r
@@ -139,6 +196,30 @@ it("binds card admission, reservation, bank reveal and erasure to signed princip
       sql`select lm_decide_payout(${request}::uuid,'bank_declined','Банк отклонил',${manager}::bigint)`,
     );
     expect((await post(reviewer, reveal)).statusCode).toBe(403);
+    const rejected = (await post(launch(promo, tg), { op: "info" })).json();
+    expect(rejected.ref).toBeNull();
+    const wrongRef = (
+      stored.rows[0]?.recipient_details_snapshot as { card_ref: string }
+    ).card_ref;
+    expect(
+      (
+        await post(launch(promo, tg), {
+          op: "submit",
+          ref: wrongRef,
+          final: true,
+        })
+      ).statusCode,
+    ).toBe(403);
+    const paid = (
+      await post(launch(promo, tg), { ...submit, final: false })
+    ).json().request;
+    await db.execute(
+      sql`select lm_decide_payout(${paid}::uuid,'approve',null,${manager}::bigint)`,
+    );
+    await db.execute(
+      sql`select lm_mark_paid(${paid}::uuid,${manager}::bigint)`,
+    );
+    await credit();
     const saved = (await post(launch(promo, tg), { op: "info" })).json();
     expect(saved).toMatchObject({ last4: pan.slice(-4), bank: submit.bank });
     const reuse = await post(launch(promo, tg), {

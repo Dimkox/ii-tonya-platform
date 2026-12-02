@@ -13,7 +13,8 @@ async function setup() {
   const markPaid = vi.fn(async () => true);
   const capability = {
     staffBotId: "12345",
-    cardFormUrl: "https://ii-tonya.ru/v1/lm/cards",
+    cardFormLink: (_actor: string, id: string) =>
+      "https://ii-tonya.ru/v1/lm/cards?request=" + id,
     chatId: "-1001",
     managerIds: new Set(["456"]),
     webhookSecret: secret,

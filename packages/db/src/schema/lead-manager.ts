@@ -196,6 +196,7 @@ export const lmPayoutRequests = pgTable(
     bankDeclinedAt: timestamp("bank_declined_at", { withTimezone: true }),
     bankDeclinedBy: bigint("bank_declined_by", { mode: "bigint" }),
 
+    cardEnvelope: text("card_envelope"),
     cardSubmissionDigest: text("card_submission_digest"),
     cardRevealedAt: timestamp("card_revealed_at", { withTimezone: true }),
     cardRevealedBy: bigint("card_revealed_by", { mode: "bigint" }),

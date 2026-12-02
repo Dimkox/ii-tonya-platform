@@ -90,13 +90,13 @@ const page = (nonce: string) => `<!doctype html>
         proofs.length === 1 && proofs[0].length <= 6139 ? proofs[0] : "",
       request = query.get("request"),
       final = query.get("final") === "1";
-    history.replaceState(null, "", location.pathname + location.search);
+    history.replaceState(null, "", location.pathname);
     let ref = null,
       busy = false;
     async function api(body) {
       const response = await fetch(location.pathname, {
         method: "POST",
-        headers: { "content-type": "application/json", "x-lm-launch": proof },
+        headers: { "content-type": "application/json", "x-lm-launch": proof,"x-lm-ticket":query.get("t") || "" },
         credentials: "omit",
         cache: "no-store",
         body: JSON.stringify(body),
@@ -162,7 +162,7 @@ const page = (nonce: string) => `<!doctype html>
       el("status").textContent = "Номер будет виден 30 секунд.";
       el("show").hidden = false;
     } else if (proof) {
-      api({ op: "info" })
+      api({ op: "info",final })
         .then((data) => {
           ref = data.ref;
           el("status").textContent = final
@@ -212,8 +212,11 @@ export const lmCardRoutes: FastifyPluginAsync<{ cards: LmCards }> = async (
     },
     async (req, reply) => {
       const raw = req.headers["x-lm-launch"];
+      const ticket = req.headers["x-lm-ticket"];
       if (
         req.headers.origin !== origin ||
+        typeof ticket !== "string" ||
+        ticket.length > 90 ||
         typeof raw !== "string" ||
         raw.length > 6139 ||
         !req.headers["content-type"]?.startsWith("application/json") ||
@@ -225,7 +228,7 @@ export const lmCardRoutes: FastifyPluginAsync<{ cards: LmCards }> = async (
       if (!limiter.consume(req.ip, 90, 60_000))
         return reply.code(429).send({ error: "unavailable" });
       try {
-        const data = await cards.execute(raw, req.body);
+        const data = await cards.execute(raw, ticket, req.body);
         if (data) return data;
       } catch {
         /* Provider or database detail must never enter HTTP diagnostics. */

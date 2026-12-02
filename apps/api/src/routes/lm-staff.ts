@@ -5,7 +5,7 @@ import { createWindowedRateLimiter } from "../rate-limit.js";
 export type ContractDecision = "approve" | "reject" | "request_docs";
 export interface LmStaffCapability {
   staffBotId: string;
-  cardFormUrl?: string;
+  cardFormLink?: (actor: string, id: string) => string;
   chatId: string;
   managerIds: ReadonlySet<string>;
   webhookSecret: string;
@@ -114,7 +114,7 @@ export const lmStaffRoutes: FastifyPluginAsync<{
       const actorId = String(actor?.id);
       if (
         !cb &&
-        c.cardFormUrl &&
+        c.cardFormLink &&
         message?.chat?.type === "private" &&
         String(message.chat.id) === actorId &&
         c.managerIds.has(actorId) &&
@@ -135,7 +135,7 @@ export const lmStaffRoutes: FastifyPluginAsync<{
                 [
                   {
                     text: "Открыть реквизиты",
-                    web_app: { url: c.cardFormUrl + "?request=" + id },
+                    web_app: { url: c.cardFormLink(actorId, id) },
                   },
                 ],
               ],

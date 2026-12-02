@@ -1,5 +1,5 @@
 {
-  "id": "5a3a5fb2-16be-4c12-a997-879d44b95a6d",
+  "id": "5e6ed914-29e5-461f-9a5e-944f93ad27e0",
   "prevId": "9e11db9f-fc22-4d90-a91d-3d57e3842211",
   "version": "7",
   "dialect": "postgresql",
@@ -36040,6 +36040,12 @@
         "reviewed_by": {
           "name": "reviewed_by",
           "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "card_envelope": {
+          "name": "card_envelope",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },

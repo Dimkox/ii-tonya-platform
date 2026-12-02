@@ -1,4 +1,4 @@
-import { createLmCards, lmCardUrl } from "./lm-cards.js";
+import { createLmCards } from "./lm-cards.js";
 import { sql } from "drizzle-orm";
 import type { RuntimeConfig } from "@ii-tonya/config";
 import type { DrizzleDb } from "@ii-tonya/db";
@@ -149,7 +149,7 @@ export function createLmComposition(
       ? {
           staff: {
             ...validated.staff,
-            ...(cards ? { cardFormUrl: lmCardUrl } : {}),
+            ...(cards ? { cardFormLink: cards.staffLink } : {}),
           },
         }
       : {}),

@@ -70,7 +70,7 @@ export function createExpertApplicantComposition(
   db: DrizzleDb,
   config: RuntimeConfig,
   capabilities?: {
-    cardFormUrl?: string;
+    cardFormLink?: (tg: string, final: boolean) => string;
     receipt?: { vault: PayerReceiptVault; retentionDays: number };
     checkout?: Parameters<
       typeof createExpertSeparatedSalesService
@@ -95,7 +95,7 @@ export function createExpertApplicantComposition(
           leadManager: createLmPromo(
             db,
             scope.waitlistLmContractUrl,
-            capabilities?.cardFormUrl,
+            capabilities?.cardFormLink,
           ),
         }
       : {}),
