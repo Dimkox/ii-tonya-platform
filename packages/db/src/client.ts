@@ -42,13 +42,24 @@ export async function migrateDb(
     const applied = await db.execute<{ hash: string; created_at: string }>(sql`
       select hash, created_at::text from drizzle.__drizzle_migrations order by id
     `);
+    const hold = applied.rows[97];
+    const hasReviewedCommissionHold =
+      presence.rows[0]?.existing &&
+      expected.length === 97 &&
+      applied.rows.length === 98 &&
+      hold?.hash ===
+        "4bbe2e274b5a648d92aa2e97a869a1224ea5f73088e4c5670283c305d40d93a5" &&
+      hold.created_at === "1793152800028";
+    const prefix = hasReviewedCommissionHold
+      ? applied.rows.slice(0, -1)
+      : applied.rows;
     // Both branches used indexes 0039–0041 for different SQL. Timestamp-only
     // Drizzle replay would skip required migrations on the old main lineage.
     // Require an exact prefix of the deployed RC history before touching SQL;
     // an operator must reconcile any other history separately.
     if (
       (presence.rows[0]?.existing && applied.rows.length === 0) ||
-      applied.rows.some((row, index) => {
+      prefix.some((row, index) => {
         const migration = expected[index];
         return (
           !migration ||
@@ -58,6 +69,8 @@ export async function migrateDb(
       })
     )
       throw new Error("migration_history_reconciliation_required");
+    // The commission rules live in PostgreSQL and survive an application rollback.
+    if (hasReviewedCommissionHold) return;
   }
   await migrate(db, { migrationsFolder });
 }
