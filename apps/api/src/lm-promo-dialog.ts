@@ -30,6 +30,8 @@ export type LmProfile = {
   paid: number;
   total_earned: number | string;
   available: number | string;
+  pending?: number | string;
+  under_review?: number | string;
   balance: number | string;
   request_id?: string;
   contract_state?: string;
@@ -181,7 +183,7 @@ function stats(p: LmProfile): LmResult {
   if (p.status === "CONTRACTED" && Number(p.available) >= 10000)
     buttons.push([btn("Оформить выплату", "payout")]);
   return say(
-    `📈 Твои показатели на сегодня\n\nПереходов: ${p.clicks}\nРегистраций: ${p.registrations}\nОплативших резидентов: ${p.paid}\nЗаработано всего: ${roubles(p.total_earned)}\nБаланс: ${roubles(p.balance)}\nДоступно к выплате: ${roubles(p.available)}\n\nСтавка — 1 000 ₽ за оплатившего резидента. Для выплаты нужны договор и баланс от 10 000 ₽. При закрытии договора можно запросить остаток.`,
+    `📈 Твои показатели на сегодня\n\nПереходов: ${p.clicks}\nРегистраций: ${p.registrations}\nОплативших резидентов: ${p.paid}\nЗаработано всего: ${roubles(p.total_earned)}\nБаланс: ${roubles(p.balance)}\nДоступно к выплате: ${roubles(p.available)}\n\nЗа каждого нового оплатившего резидента вы получаете 1 000 ₽. Через 30 дней после оплаты начисление доступно к выплате. Полный возврат в эти 30 дней отменяет начисление. Для обычной выплаты нужны договор и доступная сумма от 10 000 ₽. При закрытии договора срок тот же, минимальной суммы нет.`,
     [...buttons, back],
   );
 }
@@ -363,10 +365,32 @@ export async function lmDialog(
       [back],
     );
   }
+  if (
+    (action === "stop" || text === "/stop" || action === "terminate") &&
+    p.status === "CONTRACTED" &&
+    Number(p.under_review ?? 0) > 0
+  ) {
+    setStep(d, "idle");
+    return say(
+      "Менеджер сверяет дату возврата по одному из начислений. После сверки вы сможете закрыть договор.",
+      [back],
+    );
+  }
+  if (
+    (action === "stop" || text === "/stop" || action === "terminate") &&
+    p.status === "CONTRACTED" &&
+    Number(p.pending ?? 0) > 0
+  ) {
+    setStep(d, "idle");
+    return say(
+      `Пока ожидают выплаты ${roubles(p.pending ?? 0)}. Закрыть договор и получить весь остаток можно, когда с каждой оплаты пройдёт 30 дней. Промокод пока действует.`,
+      [back],
+    );
+  }
   if (action === "stop" || text === "/stop") {
     setStep(d, "stop");
     return say(
-      `При расторжении выплачивается весь доступный остаток — ${roubles(p.available)}. Нужны действующий договор и реквизиты. Промокод будет отключён; вернуться можно через 30 дней. Подтверждаете закрытие?`,
+      `При расторжении выплачивается весь доступный остаток — ${roubles(p.available)}. Нужны действующий договор и реквизиты. Промокод будет отключён. Вернуться можно через 30 дней. Подтверждаете закрытие?`,
       [
         [btn("Да, закрыть и выплатить остаток", "terminate")],
         [btn("Нет, продолжить работу", "menu")],

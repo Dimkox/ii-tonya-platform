@@ -235,6 +235,12 @@ it("credits live residency once, reserves each payout once, closes after final p
   await db.execute(
     sql`select lm_decide_contract(${contract}::uuid,'approve',null,9001)`,
   );
+  // All ten live payment facts above are fresh. Move this isolated ledger clock
+  // past the holding period to exercise reservation, rejection and transfer.
+  expect((await profile()).available).toBe(0);
+  await db.execute(sql`update lm_commissions_log set confirmed_payment_at=confirmed_payment_at-interval '31 days'
+    where partner_id=(select id from partners_lm_temp where tg_user_id=${tg})`);
+  await db.execute(sql`select lm_reconcile_commissions(20)`);
   const batches = await Promise.all([payout(false), payout(false)]);
   expect(batches.filter(Boolean)).toHaveLength(1);
   const batch = batches.find(Boolean)!;

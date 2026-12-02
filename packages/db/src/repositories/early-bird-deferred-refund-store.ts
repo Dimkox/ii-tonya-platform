@@ -52,7 +52,7 @@ export class PostgresDeferredRefundStore {
             "public.early_bird_deferred_commit_refund(uuid,uuid,text,text,bigint,text)",
           );
           await tx.execute(
-            sql`select early_bird_deferred_commit_refund(${value.invoiceId}::uuid,${value.userId}::uuid,${value.providerPaymentId},${value.providerRefundId},${value.refundAmountMinor}::bigint,${value.evidenceDigest})`,
+            sql`select early_bird_deferred_commit_refund(${value.invoiceId}::uuid,${value.userId}::uuid,${value.providerPaymentId},${value.providerRefundId},${value.refundAmountMinor}::bigint,${value.serializedEvidence})`,
           );
         },
         { isolationLevel: "serializable" },
