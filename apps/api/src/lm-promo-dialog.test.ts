@@ -44,10 +44,13 @@ const guest: LmProfile = {
   available: 1000,
   balance: 1000,
 };
-function session(profile: LmProfile | null = guest, cardFormUrl?: string) {
+function session(
+  profile: LmProfile | null = guest,
+  cardFormLink?: (final: boolean) => string,
+) {
   const d: LmDialog = { step: "idle", attempts: 0, draft: {} };
   const a = {
-    ...(cardFormUrl ? { cardFormUrl } : {}),
+    ...(cardFormLink ? { cardFormLink } : {}),
     profile: vi.fn(async () => profile),
     consent: vi.fn(async () => guest),
     submit: vi.fn(async () => "00000000-0000-4000-8000-000000000001"),
@@ -291,7 +294,9 @@ it.each([false, true])(
   async (final) => {
     const { send } = session(
       { ...guest, status: "CONTRACTED", available: 10000 },
-      "https://ii-tonya.ru/v1/lm/cards",
+      (requestedFinal) =>
+        "https://ii-tonya.ru/v1/lm/cards?launch=" +
+        (requestedFinal ? "signed-final" : "signed-ordinary"),
     );
     if (final) await send("/stop");
     const reply = await send("", final ? "lm:terminate" : "lm:payout");
@@ -301,7 +306,9 @@ it.each([false, true])(
           {
             text: "Карта",
             web_app: {
-              url: "https://ii-tonya.ru/v1/lm/cards?final=" + Number(final),
+              url:
+                "https://ii-tonya.ru/v1/lm/cards?launch=" +
+                (final ? "signed-final" : "signed-ordinary"),
             },
           },
         ],

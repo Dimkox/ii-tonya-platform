@@ -816,10 +816,12 @@ export const createDefaultLifecycle = (
               : undefined,
           )
         : undefined;
+    const lm = createLmComposition(db, config, process.env);
     const originalExpertApplicantTelegram = createExpertApplicantComposition(
       db,
       config,
       {
+        ...(lm?.cards ? { cardFormLink: lm.cards.partnerLink } : {}),
         ...(earlyBirdWave ? { wave: earlyBirdWave } : {}),
         ...(applicantReceipt && config.payerReceipt
           ? {
@@ -887,10 +889,11 @@ export const createDefaultLifecycle = (
             },
           )
         : undefined;
-    const lm = createLmComposition(db, config, process.env);
+
     return {
       config,
       ...(lm?.staff ? { lmStaff: lm.staff } : {}),
+      ...(lm?.cards ? { lmCards: lm.cards } : {}),
       ...(lm ? { lmNotificationDrain: lm.drain } : {}),
       ...(expertManagerTelegram ? { expertManagerTelegram } : {}),
       ...(clientAccountQueries ? { clientAccountQueries } : {}),

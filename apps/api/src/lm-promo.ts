@@ -11,7 +11,7 @@ import {
 export function createLmPromo(
   db: DrizzleDb,
   contractUrl?: string,
-  cardFormUrl?: string,
+  cardFormLink?: (tg: string, final: boolean) => string,
 ) {
   return async (input: LmInput): Promise<LmResult | null> => {
     const uid = input.telegramUserId,
@@ -58,7 +58,9 @@ export function createLmPromo(
         input,
         d,
         {
-          ...(cardFormUrl ? { cardFormUrl } : {}),
+          ...(cardFormLink
+            ? { cardFormLink: (final: boolean) => cardFormLink(uid, final) }
+            : {}),
           profile: () =>
             value<LmProfile | null>(
               sql`select lm_profile(${uid}::bigint) as value`,

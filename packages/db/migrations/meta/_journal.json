@@ -673,6 +673,13 @@
       "when": 1793152800026,
       "tag": "0095_lead_manager_payout_review",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1793152800027,
+      "tag": "0096_lead_manager_card_destination",
+      "breakpoints": true
     }
   ]
 }

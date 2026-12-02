@@ -36,7 +36,7 @@ export type LmProfile = {
   unblock_date?: string;
 };
 export interface LmActions {
-  cardFormUrl?: string;
+  cardFormLink?: (final: boolean) => string;
   profile(): Promise<LmProfile | null>;
   consent(): Promise<LmProfile | null>;
   attribute(code: string): Promise<boolean>;
@@ -51,25 +51,25 @@ export interface LmActions {
   ): Promise<string | null>;
 }
 
-function cardButton(url: string | undefined, terminate: boolean): Buttons {
+function cardButton(url: string | undefined): Buttons {
   return url
     ? [
         [
           {
             text: "Карта",
-            web_app: { url: url + "?final=" + (terminate ? "1" : "0") },
+            web_app: { url },
           },
         ],
       ]
     : [];
 }
 
-function accountPrompt(url: string | undefined, terminate: boolean) {
+function accountPrompt(url: string | undefined) {
   return say(
     url
       ? "Введите номер банковского счёта (20 цифр) или нажмите «Карта», чтобы указать карту в защищённой форме."
       : "Введите номер банковского счёта для выплаты (20 цифр).",
-    [...cardButton(url, terminate), back],
+    [...cardButton(url), back],
   );
 }
 
@@ -406,13 +406,13 @@ export async function lmDialog(
         [
           [btn("Подтверждаю этот счёт", "reuse_" + prompt)],
           [btn("Ввести новые реквизиты", "new_account_" + prompt)],
-          ...cardButton(actions.cardFormUrl, action === "terminate"),
+          ...cardButton(actions.cardFormLink?.(action === "terminate")),
           back,
         ],
       );
     }
     setStep(d, "account", { terminate: String(action === "terminate") });
-    return accountPrompt(actions.cardFormUrl, d.draft.terminate === "true");
+    return accountPrompt(actions.cardFormLink?.(d.draft.terminate === "true"));
   }
   if (
     d.step === "previous_account" &&
@@ -421,7 +421,9 @@ export async function lmDialog(
   ) {
     if (action === "new_account_" + d.draft.prompt) {
       setStep(d, "account", { terminate: d.draft.terminate! });
-      return accountPrompt(actions.cardFormUrl, d.draft.terminate === "true");
+      return accountPrompt(
+        actions.cardFormLink?.(d.draft.terminate === "true"),
+      );
     }
     if (action === "reuse_" + d.draft.prompt) {
       const id = await actions.reuseAccount(

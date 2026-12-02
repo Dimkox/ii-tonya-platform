@@ -144,6 +144,10 @@ export const SANDBOX_PAYMENT_ALLOWED_RELATIONS = new Set([
 ]);
 
 export const EXPERT_RESIDENCY_ALLOWED_MIGRATION_PATHS = new Set([
+  "packages/db/migrations/0096_lead_manager_card_destination.sql",
+  "packages/db/migrations/meta/0096_snapshot.json",
+  "packages/db/migrations/state/0096_manifest.json",
+  "packages/db/migrations/state/0096_sql_objects.json",
   "packages/db/migrations/0095_lead_manager_payout_review.sql",
   "packages/db/migrations/meta/0095_snapshot.json",
   "packages/db/migrations/state/0095_manifest.json",
@@ -912,7 +916,7 @@ const approvedAutomationArtifactHashes = new Map([
   ],
   [
     "apps/api/src/server.ts",
-    "d90a848b66149a9f6b834cd5beeeef53f360c12bc4ac7116253b1ad502cdcfc3",
+    "9c6041faadaefedcfb7ff29a356517dadac5472b9eca0ae9fb1b3456f961be10",
   ],
 
   [
@@ -1547,6 +1551,22 @@ const approvedDependencySpecifiers = new Map([
   ["zod", "^4.6.6"],
 ]);
 const approvedMigrationHashes = new Map([
+  [
+    "packages/db/migrations/0096_lead_manager_card_destination.sql",
+    "83ac9c93ca179e4bd4bfb83f870f64edf8c8ea8e4d26aa375273ff5b8d5408ae",
+  ],
+  [
+    "packages/db/migrations/meta/0096_snapshot.json",
+    "f5a3e32c3b60cd9349f70ad965e504f14915e8d6272211638e12afd213cb7f41",
+  ],
+  [
+    "packages/db/migrations/state/0096_manifest.json",
+    "05d25e3377b98a514a8acc033b8c2886b5a3dd1ab29bb738af315b37b996e04e",
+  ],
+  [
+    "packages/db/migrations/state/0096_sql_objects.json",
+    "f40228db584e85fc34a998c63dd4271aae5848f234f782d4437d1a25aa92bfdf",
+  ],
   [
     "packages/db/migrations/0095_lead_manager_payout_review.sql",
     "f39dae0c35f64a524978cbaa03780fdb2547823ce4a00e6998ab7bb2ec537604",
@@ -2746,7 +2766,7 @@ const approvedMigrationHashes = new Map([
   ],
   [
     "packages/db/migrations/meta/_journal.json",
-    "fa289b0c669db9bdeaeff5deac9c37310fce89fa4700d8e80e57fa12ad001e6c",
+    "054f91146fd97f96276b3cb65b6bfb45420c7764b3c7ed788312ea0c46123a04",
   ],
   [
     "packages/db/migrations/0091_expert_service_offer.sql",
@@ -3981,6 +4001,8 @@ export function isApprovedLargeScopeArtifact(
   read: () => string,
 ): boolean {
   const approvedSizes = new Map<string, number>([
+    ["packages/db/migrations/meta/0096_snapshot.json", 1243926],
+    ["packages/db/migrations/state/0096_sql_objects.json", 1961854],
     ["packages/db/migrations/meta/0095_snapshot.json", 1241475],
     ["packages/db/migrations/state/0095_sql_objects.json", 1958476],
     ["packages/db/migrations/meta/0094_snapshot.json", 1239668],
