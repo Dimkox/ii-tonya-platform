@@ -121,8 +121,8 @@ export const lmStaffRoutes: FastifyPluginAsync<{
         !actor?.is_bot &&
         typeof message.text === "string"
       ) {
-        const id = new RegExp("^/card (" + uuid + ")$", "u").exec(
-          message.text,
+        const id = message.text.match(
+          new RegExp("^/card (" + uuid + ")$", "u"),
         )?.[1];
         if (id && limiter.consume(actorId, 30, 60000))
           return {

@@ -124,7 +124,11 @@ export function createLmCards(
     partnerLink: (actor: string, final: boolean) =>
       link(actor, final ? "final" : "payout"),
     staffLink: (actor: string, id: string) => link(actor, id),
-    async execute(raw: string, ticket: string, body: Record<string, unknown>) {
+    async handleRequest(
+      raw: string,
+      ticket: string,
+      body: Record<string, unknown>,
+    ) {
       const op = body.op;
       if (op !== "info" && op !== "submit" && op !== "reveal") return null;
       const identity = await verify(raw, op === "reveal");

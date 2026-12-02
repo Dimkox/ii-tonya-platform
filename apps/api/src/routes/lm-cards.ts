@@ -228,7 +228,7 @@ export const lmCardRoutes: FastifyPluginAsync<{ cards: LmCards }> = async (
       if (!limiter.consume(req.ip, 90, 60_000))
         return reply.code(429).send({ error: "unavailable" });
       try {
-        const data = await cards.execute(raw, ticket, req.body);
+        const data = await cards.handleRequest(raw, ticket, req.body);
         if (data) return data;
       } catch {
         /* Provider or database detail must never enter HTTP diagnostics. */

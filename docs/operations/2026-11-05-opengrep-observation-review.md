@@ -67,3 +67,17 @@ admin-action response at 934. Each still forwards the status, headers
 and raw JSON response from the same internal Fastify handler. The three
 response paths and their producers are unchanged. The full scan reported
 128 observations and these were the only locations that moved.
+
+## 2026-12-02 payout destination registration
+
+The payout destination plugin moved the same three admin responses to lines
+894, 916 and 938 of `apps/api/src/app.ts`. All three still forward the JSON
+payload and headers from the existing admin handlers. The four added lines
+import and register the destination plugin and declare its dependency.
+The inventory records the observed locations and the digest of this file.
+
+The scan also reported the staff command's regular expression and the
+destination service method. The former now uses `String.match` with the
+same anchored command pattern. The route calls `cards.handleRequest` with
+the submitted launch data, ticket and body. Its database operations
+use parameterized Drizzle SQL. Neither observation adds a reviewed entry.
