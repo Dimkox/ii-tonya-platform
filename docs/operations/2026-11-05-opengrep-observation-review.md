@@ -57,3 +57,13 @@ at lines 881, 903 and 925. Each forwards the status, headers and payload from
 the same inner Fastify handler. The inner JSON response producers in
 `routes/admin.ts` and `expert-referral-admin.ts` are unchanged. The review
 manifest pins the updated source digest and these three locations.
+
+## 2026-12-02 guest notification worker
+
+Registering the guest notification worker moved three admin JSON proxy
+responses in `apps/api/src/app.ts` by nine lines. OpenGrep reported the
+inventory response at line 890, the late-payment response at 912 and the
+admin-action response at 934. Each still forwards the status, headers
+and raw JSON response from the same internal Fastify handler. The three
+response paths and their producers are unchanged. The full scan reported
+128 observations and these were the only locations that moved.
