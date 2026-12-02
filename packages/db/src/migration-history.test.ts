@@ -47,7 +47,7 @@ describe("migration history reconciliation fence", () => {
       created_at: String(migration.folderMillis),
     }));
     const hold = {
-      hash: "8c7918c3c7a0efe3d32de29551098712a6b6cfdb55395fb4e24331a6e491d0bc",
+      hash: "4bbe2e274b5a648d92aa2e97a869a1224ea5f73088e4c5670283c305d40d93a5",
       created_at: "1793152800028",
     };
     const accepted = [...prefix, hold];
@@ -56,6 +56,13 @@ describe("migration history reconciliation fence", () => {
 
     for (const invalid of [
       [...prefix, { ...hold, hash: "unexpected" }],
+      [
+        ...prefix,
+        {
+          ...hold,
+          hash: "8c7918c3c7a0efe3d32de29551098712a6b6cfdb55395fb4e24331a6e491d0bc",
+        },
+      ],
       [...prefix, { ...hold, created_at: "1793152800029" }],
       [prefix[1]!, ...accepted.slice(1)],
       [{ ...prefix[0]!, created_at: "0" }, ...accepted.slice(1)],

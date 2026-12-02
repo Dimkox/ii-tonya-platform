@@ -48,7 +48,7 @@ export async function migrateDb(
       expected.length === 97 &&
       applied.rows.length === 98 &&
       hold?.hash ===
-        "8c7918c3c7a0efe3d32de29551098712a6b6cfdb55395fb4e24331a6e491d0bc" &&
+        "4bbe2e274b5a648d92aa2e97a869a1224ea5f73088e4c5670283c305d40d93a5" &&
       hold.created_at === "1793152800028";
     const prefix = hasReviewedCommissionHold
       ? applied.rows.slice(0, -1)
