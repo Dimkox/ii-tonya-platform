@@ -1561,15 +1561,15 @@ const approvedMigrationHashes = new Map([
   ],
   [
     "packages/db/migrations/meta/0097_snapshot.json",
-    "deb902f61103e55a98b056847f7a342920b66630c9b5ff6a6b959acafc866b8b",
+    "a7725388548453e869355c2c6b5449790b1aa5d0978444187849faee5765098d",
   ],
   [
     "packages/db/migrations/state/0097_manifest.json",
-    "2552dc0b3d2c195badff1926a14cb53dbe4287824ad4452c20310bff2f3f9fa8",
+    "198eeaf0e07b95ee185067eafb4050cc4b4311ee0e896cf0791ec642607775cb",
   ],
   [
     "packages/db/migrations/state/0097_sql_objects.json",
-    "4576cb57e0ff2b6110bba0aee4948e2fd6a6c009ba30d0c654c799bc8d694072",
+    "0f8aee2eaf892701358a8166a2c317971cf6cc687cbd89bce233485427722a62",
   ],
   [
     "packages/db/migrations/0096_lead_manager_card_destination.sql",
@@ -4024,7 +4024,7 @@ export function isApprovedLargeScopeArtifact(
 ): boolean {
   const approvedSizes = new Map<string, number>([
     ["packages/db/migrations/meta/0097_snapshot.json", 1250755],
-    ["packages/db/migrations/state/0097_sql_objects.json", 1973025],
+    ["packages/db/migrations/state/0097_sql_objects.json", 1973517],
     ["packages/db/migrations/meta/0096_snapshot.json", 1243926],
     ["packages/db/migrations/state/0096_sql_objects.json", 1961854],
     ["packages/db/migrations/meta/0095_snapshot.json", 1241475],
