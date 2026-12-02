@@ -42,6 +42,23 @@ export async function migrateDb(
     const applied = await db.execute<{ hash: string; created_at: string }>(sql`
       select hash, created_at::text from drizzle.__drizzle_migrations order by id
     `);
+    // The guest runtime can resume on the reviewed payout schema. Every
+    // earlier migration must still match this release's full journal.
+    const payoutReview = applied.rows[95];
+    if (
+      presence.rows[0]?.existing &&
+      expected.length === 95 &&
+      applied.rows.length === 96 &&
+      payoutReview?.hash ===
+        "f39dae0c35f64a524978cbaa03780fdb2547823ce4a00e6998ab7bb2ec537604" &&
+      payoutReview.created_at === "1793152800026" &&
+      expected.every(
+        (migration, i) =>
+          applied.rows[i]?.hash === migration.hash &&
+          applied.rows[i]?.created_at === String(migration.folderMillis),
+      )
+    )
+      return;
     // Both branches used indexes 0039–0041 for different SQL. Timestamp-only
     // Drizzle replay would skip required migrations on the old main lineage.
     // Require an exact prefix of the deployed RC history before touching SQL;
