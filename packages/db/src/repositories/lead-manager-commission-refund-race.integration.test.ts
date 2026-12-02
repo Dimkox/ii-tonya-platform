@@ -98,7 +98,7 @@ it.each(["request", "approve", "paid"] as const)(
       expect(outcome).toBe(phase === "request" ? null : false);
       const requests = (
         await pool.query(
-          "select status from lm_payout_requests r join partners_lm_temp p on p.id=r.partner_id where p.tg_user_id=$1",
+          "select r.status from lm_payout_requests r join partners_lm_temp p on p.id=r.partner_id where p.tg_user_id=$1",
           [tg],
         )
       ).rows;
