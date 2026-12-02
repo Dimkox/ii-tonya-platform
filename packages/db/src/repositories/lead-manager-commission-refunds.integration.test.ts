@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { startTestPostgres, type TestDatabase } from "../testkit/postgres.js";
@@ -10,6 +10,7 @@ beforeAll(async () => {
   fixture = await startTestPostgres();
   const pool = fixture.db.$client;
   await pool.query(`
+    CREATE EXTENSION IF NOT EXISTS pgcrypto;
     CREATE TABLE users(id uuid PRIMARY KEY);
     CREATE TABLE channel_identities(user_id uuid,provider text,status text,external_id text,external_chat_id text,bot_key text);
     CREATE TABLE expert_promo_registrations(user_id uuid,referrer_user_id uuid);
@@ -21,12 +22,16 @@ beforeAll(async () => {
     CREATE TABLE early_bird_payment_successes(intent_id uuid,user_id uuid,provider_object_id text,captured_at timestamptz,disposition text);
     CREATE TABLE early_bird_composite_intents(id uuid,user_id uuid,provider_mode text,pricing_policy text,grant_id uuid,subscription_minor bigint,status text,created_at timestamptz,total_minor bigint);
     CREATE TABLE early_bird_verified_bindings(intent_id uuid,user_id uuid,provider_object_id text);
-    CREATE TABLE early_bird_payment_full_refunds(intent_id uuid primary key,user_id uuid,amount_minor bigint,occurred_at timestamptz);
-    CREATE TABLE early_bird_refund_reconciliation(intent_id uuid,user_id uuid,amount_minor bigint,observed_at timestamptz);
+    CREATE TABLE early_bird_payment_full_refunds(intent_id uuid primary key,user_id uuid,amount_minor bigint,occurred_at timestamptz,provider_refund_id text,evidence_digest text);
+    CREATE TABLE early_bird_refund_reconciliation(intent_id uuid,user_id uuid,amount_minor bigint,observed_at timestamptz,provider_refund_id text);
     CREATE TABLE early_bird_deferred_invoices(id uuid,account_id uuid,user_id uuid,provider_id text,amount_minor bigint,evidence_digest text,captured_at timestamptz,stage text);
     CREATE TABLE early_bird_deferred_accounts(id uuid,user_id uuid,policy_version text,grant_id uuid,created_at timestamptz,subscription_minor bigint);
     CREATE TABLE early_bird_deferred_verified_bindings(invoice_id uuid,user_id uuid,provider_id text,amount_minor bigint,evidence_digest text);
-    CREATE TABLE early_bird_deferred_refund_facts(invoice_id uuid,user_id uuid,amount_minor bigint,observed_at timestamptz,provider_refund_id uuid primary key);
+    CREATE TABLE early_bird_deferred_refund_facts(invoice_id uuid,user_id uuid,amount_minor bigint,observed_at timestamptz default clock_timestamp(),provider_refund_id text primary key,evidence_digest text);
+    CREATE TABLE early_bird_deferred_verified_refund_bindings(invoice_id uuid,user_id uuid,provider_payment_id text,provider_refund_id text,amount_minor bigint,evidence_digest text);
+    CREATE TABLE early_bird_deferred_refund_resolutions(provider_refund_id text);
+    CREATE TABLE early_bird_refund_registry(provider_refund_id text,intent_id uuid,deferred_invoice_id uuid,user_id uuid,amount_minor bigint);
+    CREATE TABLE early_bird_deferred_refund_reconciliation(provider_refund_id text,invoice_id uuid,user_id uuid,amount_minor bigint);
   `);
   const dir = new URL("../../migrations/", import.meta.url);
   for (const name of readdirSync(dir)
@@ -53,7 +58,7 @@ async function payment(source: Source, buyer: string, paid: Date) {
       [fact, buyer, order, expert, attempt],
     );
     await pool.query(
-      "insert into expert_residency_orders values($1,$2,$3,'settled','RUB',1000,$4,$4)",
+      "insert into expert_residency_orders values($1,$2,$3,'settled','RUB',1000,$4::timestamptz+interval '2 days',$4)",
       [order, expert, provider, paid],
     );
     await pool.query(
@@ -102,8 +107,21 @@ async function refund(
   full: boolean,
   when: Date,
   id = randomUUID(),
+  providerAt: Date | null = when,
 ) {
   const pool = fixture.db.$client;
+  if (
+    p.source !== "residency" &&
+    (full || p.source === "deferred") &&
+    providerAt
+  ) {
+    await pool.query("select lm_store_refund_time($1,$2,$3,$4)", [
+      id,
+      p.fact,
+      p.source,
+      providerAt,
+    ]);
+  }
   if (p.source === "residency") {
     await pool.query(
       "insert into expert_residency_provider_event_inbox values($1,'yookassa',$2,'RUB',500,true,$3,'refunded','processed',$4,1,$3,$5) on conflict do nothing",
@@ -111,17 +129,17 @@ async function refund(
     );
   } else if (p.source === "deferred") {
     await pool.query(
-      "insert into early_bird_deferred_refund_facts values($1,$2,500,$3,$4) on conflict do nothing",
+      "insert into early_bird_deferred_refund_facts(invoice_id,user_id,amount_minor,observed_at,provider_refund_id) values($1,$2,500,$3,$4) on conflict do nothing",
       [p.fact, p.buyer, when, id],
     );
   } else if (full) {
     await pool.query(
-      "insert into early_bird_payment_full_refunds values($1,$2,1000,$3) on conflict do nothing",
-      [p.fact, p.buyer, when],
+      "insert into early_bird_payment_full_refunds(intent_id,user_id,amount_minor,occurred_at,provider_refund_id) values($1,$2,1000,$3,$4) on conflict do nothing",
+      [p.fact, p.buyer, when, id],
     );
   } else {
     await pool.query(
-      "insert into early_bird_refund_reconciliation values($1,$2,500,$3)",
+      "insert into early_bird_refund_reconciliation(intent_id,user_id,amount_minor,observed_at) values($1,$2,500,$3)",
       [p.fact, p.buyer, when],
     );
   }
@@ -183,6 +201,125 @@ it.each(["residency", "wave", "deferred"] as const)(
       const profile = (await pool.query("select lm_profile($1) p", [tg]))
         .rows[0].p;
       expect(profile.balance).toBe(offset < 0 ? 0 : 1000);
+    }
+  },
+);
+
+async function posted(source: Source, tg: number) {
+  const pool = fixture.db.$client,
+    buyer = randomUUID(),
+    paid = new Date("2025-01-01T10:00:00Z");
+  await pool.query("insert into users values($1)", [buyer]);
+  const {
+    rows: [partner],
+  } = await pool.query("select lm_consent($1,'promo')->>'promo_code' code", [
+    tg,
+  ]);
+  await pool.query("select lm_attribute($1,$2,'promo')", [
+    tg + 10000,
+    partner.code,
+  ]);
+  await pool.query(
+    "update lm_attributions set resident_user_id=$1,clicked_at=$2::timestamptz-interval '2 days',registered_at=$2::timestamptz-interval '1 day' where tg_user_id=$3",
+    [buyer, paid, tg + 10000],
+  );
+  const original = await payment(source, buyer, paid);
+  await pool.query("select lm_reconcile_commissions(50)");
+  const position = async () =>
+    (
+      await pool.query(
+        "select refunded_at,timing_review_required from lm_commission_positions where resident_user_id=$1",
+        [buyer],
+      )
+    ).rows[0];
+  return { pool, paid, original, position };
+}
+
+it("uses the last effective residency refund part even when the earlier one is processed last", async () => {
+  const { paid, original, position } = await posted("residency", 4401);
+  await refund(original, false, new Date(+paid + 31 * day));
+  await refund(original, true, new Date(+paid + 29 * day));
+  expect(await position()).toEqual({
+    refunded_at: null,
+    timing_review_required: false,
+  });
+});
+
+it.each(["wave", "deferred"] as const)(
+  "replays the verified %s effective time independently of arrival",
+  async (source) => {
+    for (const [index, refundDay] of [29, 31].entries()) {
+      const tg = (source === "wave" ? 4500 : 4600) + index;
+      const { pool, paid, original, position } = await posted(source, tg);
+      const seen = new Date(+paid + 32 * day),
+        actual = new Date(+paid + refundDay * day),
+        id = randomUUID();
+      let replay: () => Promise<unknown>;
+      if (source === "wave") {
+        const digest =
+          "sha256:" + createHash("sha256").update(id).digest("hex");
+        await pool.query(
+          "insert into early_bird_payment_full_refunds values($1,$2,1000,$3,$4,$5)",
+          [original.fact, original.buyer, seen, id, digest],
+        );
+        replay = () =>
+          pool.query(
+            "select early_bird_record_full_refund($1,$2,$3,$4,1000,$5)",
+            [original.fact, original.buyer, id, digest, actual],
+          );
+      } else {
+        const fields = {
+          invoiceId: original.fact,
+          userId: original.buyer,
+          providerPaymentId: original.provider,
+          providerRefundId: id,
+          refundAmountMinor: "1000",
+          providerCreatedAt: actual.toISOString(),
+        };
+        const bytes = JSON.stringify(fields),
+          digest = "sha256:" + createHash("sha256").update(bytes).digest("hex");
+        await pool.query(
+          "insert into early_bird_deferred_verified_refund_bindings values($1,$2,$3,$4,1000,$5)",
+          [original.fact, original.buyer, original.provider, id, digest],
+        );
+        const commit = (evidence: string) =>
+          pool.query(
+            "select early_bird_deferred_commit_refund($1,$2,$3,$4,1000,$5)",
+            [original.fact, original.buyer, original.provider, id, evidence],
+          );
+        // The old supported caller persisted a verified digest without the provider timestamp.
+        await commit(digest);
+        await expect(
+          commit(
+            JSON.stringify({
+              ...fields,
+              providerCreatedAt: new Date(+actual - day).toISOString(),
+            }),
+          ),
+        ).rejects.toThrow("early_bird_deferred_refund_binding");
+        replay = () => commit(bytes);
+      }
+      expect(await position()).toEqual({
+        refunded_at: null,
+        timing_review_required: true,
+      });
+      const profile = async () =>
+        (await pool.query("select lm_profile($1) p", [tg])).rows[0].p;
+      expect(await profile()).toMatchObject({
+        available: 0,
+        balance: 1000,
+        under_review: 1000,
+      });
+      await replay();
+      await replay();
+      expect(await position()).toEqual({
+        refunded_at: refundDay < 30 ? actual : null,
+        timing_review_required: false,
+      });
+      expect(await profile()).toMatchObject({
+        available: refundDay < 30 ? 0 : 1000,
+        under_review: 0,
+      });
     }
   },
 );
