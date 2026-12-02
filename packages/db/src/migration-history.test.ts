@@ -29,6 +29,58 @@ beforeEach(() => {
 });
 
 describe("migration history reconciliation fence", () => {
+  it("restarts on either reviewed payout history without applying SQL", async () => {
+    const expected = Array.from({ length: 95 }, (_, i) => ({
+      hash: "migration-" + i,
+      folderMillis: i,
+    }));
+    readMigrationFiles.mockReturnValue(expected);
+    const history = expected.map(({ hash, folderMillis }) => ({
+      hash,
+      created_at: String(folderMillis),
+    }));
+    const review = {
+      hash: "f39dae0c35f64a524978cbaa03780fdb2547823ce4a00e6998ab7bb2ec537604",
+      created_at: "1793152800026",
+    };
+    const destination = {
+      hash: "83ac9c93ca179e4bd4bfb83f870f64edf8c8ea8e4d26aa375273ff5b8d5408ae",
+      created_at: "1793152800027",
+    };
+    await migrateDb(
+      database(true, true, [...history, review]).db,
+      "migrations",
+    );
+    await migrateDb(
+      database(true, true, [...history, review, destination]).db,
+      "migrations",
+    );
+    expect(migrate).not.toHaveBeenCalled();
+    for (const invalid of [
+      [...history, destination],
+      [...history, destination, review],
+      [...history, review, { ...destination, hash: "unknown" }],
+      [...history, review, { ...destination, created_at: "1793152800028" }],
+      [...history, { ...review, hash: "unknown" }, destination],
+      [...history, review, destination, destination],
+      [history[1]!, ...history.slice(1), review, destination],
+      [...history, { ...review, hash: "unknown" }],
+      [...history, { ...review, created_at: "1793152800027" }],
+      [...history, review, review],
+      [history[1]!, ...history.slice(1), review],
+      [{ ...history[0]!, created_at: "99" }, ...history.slice(1), review],
+      [...history.slice(0, -1), review],
+    ]) {
+      await expect(
+        migrateDb(database(true, true, invalid).db, "migrations"),
+      ).rejects.toThrow("migration_history_reconciliation_required");
+    }
+    await expect(
+      migrateDb(database(true, false, [...history, review]).db, "migrations"),
+    ).rejects.toThrow("migration_history_reconciliation_required");
+    expect(migrate).not.toHaveBeenCalled();
+  });
+
   it("allows a fresh database and a compatible tip prefix", async () => {
     await migrateDb(database(false, false).db, "migrations");
     await migrateDb(database(true, true).db, "migrations");
