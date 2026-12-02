@@ -145,6 +145,7 @@ try{
 `;
 let server: ViteDevServer,
   chrome: ChildProcess,
+  chromeClosed: Promise<void> | undefined,
   directory: string,
   socket: WebSocket,
   origin: string,
@@ -216,6 +217,9 @@ beforeAll(async () => {
     ],
     { stdio: ["ignore", "ignore", "pipe"] },
   );
+  chromeClosed = new Promise((resolve) => {
+    chrome.once("close", () => resolve());
+  });
   const endpoint = await new Promise<string>((resolve, reject) => {
     const timer = setTimeout(
       () => reject(Error("chrome_start_timeout")),
@@ -248,16 +252,36 @@ beforeAll(async () => {
   });
 });
 afterAll(async () => {
-  socket?.close();
-  if (chrome && chrome.exitCode === null) {
-    const exit = new Promise<void>((resolve) =>
-      chrome.once("exit", () => resolve()),
-    );
-    chrome.kill("SIGTERM");
-    await exit;
+  try {
+    if (chromeClosed) {
+      const forceStop = setTimeout(() => {
+        if (chrome.exitCode === null && chrome.signalCode === null)
+          chrome.kill("SIGKILL");
+      }, 1500);
+      try {
+        if (socket?.readyState === WebSocket.OPEN) {
+          socket.send(
+            JSON.stringify({ id: ++sequence, method: "Browser.close" }),
+          );
+        } else if (chrome.exitCode === null && chrome.signalCode === null) {
+          chrome.kill("SIGTERM");
+        }
+        await chromeClosed;
+      } finally {
+        clearTimeout(forceStop);
+      }
+    }
+  } finally {
+    socket?.close();
+    await server?.close();
+    if (directory)
+      await rm(directory, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 100,
+      });
   }
-  await server?.close();
-  if (directory) await rm(directory, { recursive: true, force: true });
 });
 it.each([
   "retry-capture",
