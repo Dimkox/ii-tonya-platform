@@ -51,33 +51,42 @@ it("refuses an unsafe file path or excessive file size", async () => {
     expect(send).toHaveBeenCalledOnce();
   }
 });
-it("delivers private payout details only to the configured staff group", async () => {
-  const calls: RequestInit[] = [];
-  const send = vi.fn(
-    async (_url: string | URL | Request, options?: RequestInit) => {
-      if (options) calls.push(options);
-      return Response.json({ ok: true, result: { message_id: 42 } });
-    },
-  );
-  await deliverLmEvent(
-    {
-      ...event,
-      kind: "staff_payout",
-      payload: {
-        full_name: "Тест",
-        amount: "10000",
-        details: { bank: "Банк", account: "00001234" },
+it.each([
+  ["staff_payout", "pay_approve"],
+  ["staff_payout_approved", "paid"],
+])(
+  "delivers %s details only to the configured staff group",
+  async (kind, action) => {
+    const calls: RequestInit[] = [];
+    const send = vi.fn(
+      async (_url: string | URL | Request, options?: RequestInit) => {
+        if (options) calls.push(options);
+        return Response.json({ ok: true, result: { message_id: 42 } });
       },
-    },
-    destination,
-    send,
-  );
-  const sent = JSON.parse(String(calls[0]?.body));
-  expect(sent.chat_id).toBe("-1001");
-  expect(sent.text).toContain("00001234");
-  expect(sent.text).toContain("Банк");
-  expect(sent.protect_content).toBe(true);
-});
+    );
+    await deliverLmEvent(
+      {
+        ...event,
+        kind,
+        payload: {
+          full_name: "Тест",
+          amount: "10000",
+          details: { bank: "Банк", account: "00001234" },
+        },
+      },
+      destination,
+      send,
+    );
+    const sent = JSON.parse(String(calls[0]?.body));
+    expect(sent.chat_id).toBe("-1001");
+    expect(sent.text).toContain("00001234");
+    expect(sent.text).toContain("Банк");
+    expect(sent.reply_markup.inline_keyboard[0][0].callback_data).toBe(
+      "lm:" + action + ":" + event.request_id,
+    );
+    expect(sent.protect_content).toBe(true);
+  },
+);
 
 it.each([
   {
@@ -139,3 +148,51 @@ it.each([
       expect(JSON.stringify(sent.reply_markup)).not.toContain("lm:contract");
   },
 );
+
+it("notifies the partner of the amount released for the specific rejected request", async () => {
+  const send = vi.fn(
+    async (_url: string | URL | Request, options?: RequestInit) => {
+      const body = JSON.parse(String(options?.body));
+      expect(body.chat_id).toBe(event.tg_user_id);
+      expect(body.text).toContain("По этой заявке разблокировано 10000 ₽");
+      expect(body.text).toContain("Неверные реквизиты");
+      return Response.json({ ok: true, result: { message_id: 1 } });
+    },
+  );
+  await deliverLmEvent(
+    {
+      ...event,
+      kind: "promo_payout_rejected",
+      payload: { amount: 10000, reason: "Неверные реквизиты" },
+    },
+    destination,
+    send,
+  );
+  expect(send).toHaveBeenCalledOnce();
+});
+
+it("shows only the masked card and a private-chat instruction to the staff group", async () => {
+  const send = vi.fn(
+    async (_url: string | URL | Request, opts?: RequestInit) => {
+      const body = JSON.parse(String(opts?.body));
+      expect(body.chat_id).toBe("-1001");
+      expect(body.text).toContain("Банк ···· 1234");
+      expect(body.text).toContain("/card " + event.request_id);
+      expect(body.text).not.toContain("private-ref");
+      return Response.json({ ok: true, result: { message_id: 1 } });
+    },
+  );
+  await deliverLmEvent(
+    {
+      ...event,
+      kind: "staff_payout_approved",
+      payload: {
+        amount: 10000,
+        details: { card_ref: "private-ref", last4: "1234", bank: "Банк" },
+      },
+    },
+    destination,
+    send,
+  );
+  expect(send).toHaveBeenCalledOnce();
+});

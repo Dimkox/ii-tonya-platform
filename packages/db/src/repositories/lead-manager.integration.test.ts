@@ -245,13 +245,68 @@ it("credits live residency once, reserves each payout once, closes after final p
         sql`select lm_mark_paid(${id}::uuid,9001) ok`,
       )
     ).rows[0]!.ok;
-  expect(await paid(batch)).toBe(true);
+  const review = async (
+    id: string,
+    action: "approve" | "reject" | "bank_declined",
+    reason: string | null = null,
+    reviewer = 9002,
+  ) =>
+    (
+      await db.execute<{ ok: boolean }>(
+        sql`select lm_decide_payout(${id}::uuid,${action},${reason},${reviewer}::bigint) ok`,
+      )
+    ).rows[0]!.ok;
+  expect(await paid(batch)).toBe(false); // request or reservation alone cannot attest a transfer
+  expect(await review(batch, "reject", "Исправьте реквизиты")).toBe(true);
+  expect(await review(batch, "reject", "повтор")).toBe(false);
+  expect((await profile()).available).toBe(10000);
   expect(await paid(batch)).toBe(false);
+  const declined = (await payout(false))!;
+  expect(await review(declined, "bank_declined", "Нет перевода")).toBe(false);
+  expect(await review(declined, "approve")).toBe(true);
+  const approval = (
+    await db.execute(
+      sql`select reviewed_at::text as at, reviewed_by::text as actor from lm_payout_requests where request_id=${declined}::uuid`,
+    )
+  ).rows[0]!;
+
+  expect(await review(declined, "bank_declined", "")).toBe(false);
+  expect(
+    await review(declined, "bank_declined", "Банк отклонил перевод", 9003),
+  ).toBe(true);
+  expect(await review(declined, "bank_declined", "Повтор")).toBe(false);
+  const payoutAudit = (
+    await db.execute(
+      sql`select reviewed_at::text as at, reviewed_by::text as actor, bank_declined_by::text as bank_actor, bank_declined_at >= reviewed_at as chronological from lm_payout_requests where request_id=${declined}::uuid`,
+    )
+  ).rows[0];
+  expect(payoutAudit).toEqual({
+    ...approval,
+    actor: "9002",
+    bank_actor: "9003",
+    chronological: true,
+  });
+  expect(await paid(declined)).toBe(false);
+  expect((await profile()).available).toBe(10000);
+  const retry = (await payout(false))!;
+  expect(retry).not.toBe(batch);
+  expect(await review(retry, "approve")).toBe(true);
+  expect(await review(retry, "reject", "устарело")).toBe(false);
+  expect(await review(retry, "approve")).toBe(false);
+  expect((await profile()).balance).toBe(10000); // approval preserves money in the reserved batch
+  expect((await profile()).available).toBe(0);
+  expect(await payout(true)).toBeNull();
+  expect(await paid(retry)).toBe(true);
+  expect(await review(retry, "bank_declined", "Уже оплачен")).toBe(false);
+  expect(await paid(retry)).toBe(false);
   expect((await profile()).balance).toBe(0);
   expect(await payout(false)).toBeNull();
-  const final = await payout(true);
-  expect(final).toBeTruthy();
-  expect(await paid(final!)).toBe(true);
+  const rejectedFinal = (await payout(true))!;
+  expect(await review(rejectedFinal, "reject", "Нужно уточнение")).toBe(true);
+  expect((await profile()).status).toBe("CONTRACTED");
+  const final = (await payout(true))!;
+  expect(await review(final, "approve")).toBe(true);
+  expect(await paid(final)).toBe(true);
   expect((await profile()).status).toBe("CLOSED");
   await db.execute(sql`select lm_consent(${tg},'promo')`);
   expect((await profile()).status).toBe("CLOSED");

@@ -271,6 +271,7 @@ const HAND_SQL_FUNCTIONS = [
   "lm_attribute",
   "lm_consent",
   "lm_decide_contract",
+  "lm_decide_payout",
   "lm_erase",
   "lm_help",
   "lm_identity_added",
@@ -756,7 +757,7 @@ describe("migration history integrity", () => {
         .filter((entry) => existsSync(snapshotPath(entry.idx)))
         .map((entry) => entry.idx),
     );
-    expect(newest).toBe(94);
+    expect(newest).toBe(96);
     expect(newest).toBeLessThanOrEqual(
       Math.max(...journal.entries.map((entry) => entry.idx)),
     );

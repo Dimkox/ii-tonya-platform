@@ -13,11 +13,15 @@ async function setup() {
   const markPaid = vi.fn(async () => true);
   const capability = {
     staffBotId: "12345",
+    cardFormLink: (_actor: string, id: string) =>
+      "https://ii-tonya.ru/v1/lm/cards?request=" + id,
     chatId: "-1001",
     managerIds: new Set(["456"]),
     webhookSecret: secret,
     decide,
     markPaid,
+    decidePayout: vi.fn(async () => true),
+    payoutStatus: vi.fn(async () => "APPROVED_BY_ADMIN"),
     drain: async () => {},
   };
   await app.register(lmStaffRoutes, { capability });
@@ -44,9 +48,43 @@ async function setup() {
       },
     },
   });
-  return { app, decide, markPaid, inject, callback };
+  return {
+    app,
+    decide,
+    markPaid,
+    inject,
+    callback,
+    decidePayout: capability.decidePayout,
+    payoutStatus: capability.payoutStatus,
+  };
 }
 describe("LM staff decisions", () => {
+  it("opens the manager card form only from the manager's private bot conversation", async () => {
+    const s = await setup();
+    try {
+      const text = "/card " + requestId;
+      const send = (id: number, type: string, chatId: number) =>
+        s.inject({
+          message: {
+            chat: { type, id: chatId },
+            from: { id, is_bot: false },
+            text,
+          },
+        });
+      expect((await send(999, "private", 999)).json()).toEqual({ ok: true });
+      expect((await send(456, "private", 999)).json()).toEqual({ ok: true });
+      expect((await send(456, "supergroup", -1001)).json()).toEqual({
+        ok: true,
+      });
+      const result = (await send(456, "private", 456)).json();
+      expect(result.chat_id).toBe("456");
+      expect(result.reply_markup.inline_keyboard[0][0].web_app.url).toBe(
+        "https://ii-tonya.ru/v1/lm/cards?request=" + requestId,
+      );
+    } finally {
+      await s.app.close();
+    }
+  });
   it("authenticates webhook, assigned staff and group before deciding", async () => {
     const s = await setup();
     try {
@@ -141,6 +179,61 @@ describe("LM staff decisions", () => {
         expect(response.json()).toEqual({ ok: true });
       }
       expect(s.decide).not.toHaveBeenCalled();
+      expect(s.markPaid).not.toHaveBeenCalled();
+    } finally {
+      await s.app.close();
+    }
+  });
+  it("requires review on historic transfer buttons and binds rejection to its reviewer", async () => {
+    const s = await setup();
+    try {
+      s.payoutStatus.mockResolvedValue("REQUESTED");
+      const legacy = (await s.inject(s.callback("paid"))).json();
+      expect(legacy.reply_markup.inline_keyboard[0][0].callback_data).toBe(
+        "lm:pay_approve:" + requestId,
+      );
+      await s.inject(s.callback("pay_approve"));
+      expect(s.decidePayout).toHaveBeenCalledWith(
+        requestId,
+        "approve",
+        "",
+        "456",
+      );
+      const prompt = (await s.inject(s.callback("pay_reject"))).json();
+      const reason = {
+        chat,
+        from: { id: 456 },
+        text: "Уточните реквизиты",
+        reply_to_message: {
+          from: { id: 12345, is_bot: true },
+          text: prompt.text,
+        },
+      };
+      await s.inject({ message: { ...reason, from: { id: 789 } } });
+      expect(s.decidePayout).toHaveBeenCalledTimes(1);
+      await s.inject({ message: reason });
+      expect(s.decidePayout).toHaveBeenCalledWith(
+        requestId,
+        "reject",
+        reason.text,
+        "456",
+      );
+      const failedTransfer = (await s.inject(s.callback("pay_failed"))).json();
+      await s.inject({
+        message: {
+          ...reason,
+          reply_to_message: {
+            ...reason.reply_to_message,
+            text: failedTransfer.text,
+          },
+        },
+      });
+      expect(s.decidePayout).toHaveBeenCalledWith(
+        requestId,
+        "bank_declined",
+        reason.text,
+        "456",
+      );
       expect(s.markPaid).not.toHaveBeenCalled();
     } finally {
       await s.app.close();

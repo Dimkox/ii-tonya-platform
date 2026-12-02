@@ -28,24 +28,24 @@
     {
       "rule": "getzilla.sast.rules.getzilla.javascript.reflected-xss",
       "path": "apps/api/src/app.ts",
-      "line": "890",
-      "sha256": "44623d23aa75ab286064fbe01c991f0a00a2d5ae678879451bcece8b6d1f1a0d",
+      "line": "894",
+      "sha256": "ac0b97cd027f494b0673826318a69f452f09747438105477efdff0d506225c35",
       "category": "json-or-cli-output",
       "evidence": "docs/operations/2026-11-05-opengrep-observation-review.md"
     },
     {
       "rule": "getzilla.sast.rules.getzilla.javascript.reflected-xss",
       "path": "apps/api/src/app.ts",
-      "line": "912",
-      "sha256": "44623d23aa75ab286064fbe01c991f0a00a2d5ae678879451bcece8b6d1f1a0d",
+      "line": "916",
+      "sha256": "ac0b97cd027f494b0673826318a69f452f09747438105477efdff0d506225c35",
       "category": "json-or-cli-output",
       "evidence": "docs/operations/2026-11-05-opengrep-observation-review.md"
     },
     {
       "rule": "getzilla.sast.rules.getzilla.javascript.reflected-xss",
       "path": "apps/api/src/app.ts",
-      "line": "934",
-      "sha256": "44623d23aa75ab286064fbe01c991f0a00a2d5ae678879451bcece8b6d1f1a0d",
+      "line": "938",
+      "sha256": "ac0b97cd027f494b0673826318a69f452f09747438105477efdff0d506225c35",
       "category": "json-or-cli-output",
       "evidence": "docs/operations/2026-11-05-opengrep-observation-review.md"
     },

@@ -1,3 +1,4 @@
+import { createLmCards } from "./lm-cards.js";
 import { sql } from "drizzle-orm";
 import type { RuntimeConfig } from "@ii-tonya/config";
 import type { DrizzleDb } from "@ii-tonya/db";
@@ -86,6 +87,18 @@ function getStaffComposition(
           return decision.rows[0]?.ok === true;
         });
       },
+      async decidePayout(id, action, reason, actor) {
+        const result = await db.execute<{ ok: boolean }>(
+          sql`select lm_decide_payout(${id}::uuid, ${action}, ${reason}, ${actor}::bigint) as ok`,
+        );
+        return result.rows[0]?.ok === true;
+      },
+      async payoutStatus(id) {
+        const result = await db.execute<{ status: string }>(
+          sql`select status from lm_payout_requests where request_id=${id}::uuid`,
+        );
+        return result.rows[0]?.status;
+      },
       async markPaid(id, actor) {
         const result = await db.execute<{ ok: boolean }>(
           sql`select lm_mark_paid(${id}::uuid, ${actor}::bigint) as ok`,
@@ -109,6 +122,17 @@ export function createLmComposition(
     (!validated && !scope.waitlistLmEnabled)
   )
     return undefined;
+  const cards =
+    validated && scope.waitlistLmEnabled
+      ? createLmCards(
+          db,
+          env,
+          scope.botToken,
+          validated.destination.staffToken,
+          validated.staff.managerIds,
+          scope.botKey,
+        )
+      : undefined;
   const destination: LmDestinations = {
     promoToken: scope.botToken,
     contractAvailable: Boolean(validated && scope.waitlistLmContractUrl),
@@ -118,10 +142,18 @@ export function createLmComposition(
   // untouched for an explicitly configured staff bot.
   const allowedKinds = validated
     ? sql`true`
-    : sql`kind in ('promo_accrued','promo_threshold','promo_approved','promo_rejected','promo_docs','promo_paid')`;
+    : sql`kind in ('promo_accrued','promo_threshold','promo_approved','promo_rejected','promo_docs','promo_paid','promo_payout_rejected')`;
   let reconcileAfter = 0;
   return {
-    ...(validated ? { staff: validated.staff } : {}),
+    ...(validated
+      ? {
+          staff: {
+            ...validated.staff,
+            ...(cards ? { cardFormLink: cards.staffLink } : {}),
+          },
+        }
+      : {}),
+    ...(cards ? { cards } : {}),
     async drain() {
       if (Date.now() >= reconcileAfter) {
         await db.execute(sql`select lm_reconcile_commissions(50)`);

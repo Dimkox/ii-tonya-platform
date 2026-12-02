@@ -134,7 +134,10 @@ export async function deliverLmEvent(
   const staffAction = (text: string, action: string) =>
     button(
       text,
-      "lm:" + action + ":" + (e.kind === "staff_payout" ? e.request_id : e.id),
+      "lm:" +
+        action +
+        ":" +
+        (e.kind.startsWith("staff_payout") ? e.request_id : e.id),
     );
   const contractKeyboard = {
     inline_keyboard: [
@@ -195,20 +198,60 @@ export async function deliverLmEvent(
       ].join("\n");
       break;
     case "staff_payout":
+    case "staff_payout_approved":
       text = [
-        "Выплата ЛМ " + String(p.full_name ?? ""),
+        (e.kind === "staff_payout"
+          ? "Заявка на выплату ЛМ "
+          : "Одобрена выплата ЛМ ") + String(p.full_name ?? ""),
         "Заявка " + e.request_id,
         "Сумма: " + p.amount + " ₽",
-        "Реквизиты: " +
-          (typeof p.details === "string"
-            ? p.details
-            : Object.values((p.details ?? {}) as Record<string, unknown>).join(
-                " · ",
-              )),
+        ...(p.details &&
+        typeof p.details === "object" &&
+        "card_ref" in p.details
+          ? [
+              "Карта: " +
+                String((p.details as Record<string, unknown>).bank) +
+                " ···· " +
+                String((p.details as Record<string, unknown>).last4),
+              ...(e.kind === "staff_payout_approved"
+                ? [
+                    "В личном чате со служебным ботом отправьте /card " +
+                      e.request_id,
+                  ]
+                : []),
+            ]
+          : [
+              "Реквизиты: " +
+                (typeof p.details === "string"
+                  ? p.details
+                  : Object.values(
+                      (p.details ?? {}) as Record<string, unknown>,
+                    ).join(" · ")),
+            ]),
       ].join("\n");
       keyboard = {
-        inline_keyboard: [[staffAction("Отметить перевод", "paid")]],
+        inline_keyboard:
+          e.kind === "staff_payout"
+            ? [
+                [
+                  staffAction("Одобрить выплату", "pay_approve"),
+                  staffAction("Отклонить", "pay_reject"),
+                ],
+              ]
+            : [
+                [staffAction("Отметить перевод", "paid")],
+                [staffAction("Банк отклонил перевод", "pay_failed")],
+              ],
       };
+      break;
+    case "promo_payout_rejected":
+      text =
+        "Заявка на выплату отклонена. Причина: " +
+        p.reason +
+        "\nПо этой заявке разблокировано " +
+        p.amount +
+        " ₽. Вы можете подать новую заявку.";
+      keyboard = { inline_keyboard: [[button("Мои результаты", "lm:stats")]] };
       break;
     case "promo_approved":
       text =

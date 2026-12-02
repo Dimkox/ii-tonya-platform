@@ -1,3 +1,5 @@
+import { lmCardRoutes } from "./routes/lm-cards.js";
+import type { LmCards } from "./lm-cards.js";
 import {
   lmNotificationWorker,
   lmStaffRoutes,
@@ -148,6 +150,7 @@ type ClientSessionRevocation = {
 };
 export interface AppDependencies {
   lmStaff?: LmStaffCapability;
+  lmCards?: LmCards;
   lmNotificationDrain?: () => Promise<void>;
   expertManagerTelegram?: ExpertManagerTelegramCapability;
   clientAccountQueries?: ClientBotAccountCapability;
@@ -749,6 +752,7 @@ export async function buildApp(
     await app.register(lmNotificationWorker, {
       drain: deps.lmNotificationDrain,
     });
+  if (deps.lmCards) await app.register(lmCardRoutes, { cards: deps.lmCards });
   if (deps.lmStaff)
     await app.register(lmStaffRoutes, { capability: deps.lmStaff });
   await app.register(expertManagerTelegramRoutes, {

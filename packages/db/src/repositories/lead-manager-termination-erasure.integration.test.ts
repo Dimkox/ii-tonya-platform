@@ -100,6 +100,13 @@ it("reconciles an already verified late fact before final payout and erases iden
       )
     ).rows[0]?.amount,
   ).toBe(1000);
+  expect(
+    (
+      await db.execute(
+        sql`select lm_decide_payout(${batch}::uuid,'approve',null,9002) ok`,
+      )
+    ).rows[0]?.ok,
+  ).toBe(true);
   await db.execute(sql`select lm_erase(${tg},'promo')`);
   await db.execute(sql`select lm_erase(${tg},'promo')`);
   expect(

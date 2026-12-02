@@ -8,6 +8,7 @@ export type LmButton = {
   text: string;
   callback_data?: string;
   url?: string;
+  web_app?: { url: string };
   copy_text?: { text: string };
 };
 type Buttons = LmButton[][];
@@ -35,16 +36,41 @@ export type LmProfile = {
   unblock_date?: string;
 };
 export interface LmActions {
+  cardFormLink?: (final: boolean) => string;
   profile(): Promise<LmProfile | null>;
   consent(): Promise<LmProfile | null>;
   attribute(code: string): Promise<boolean>;
   submit(fields: Record<string, string>): Promise<string | null>;
   upload(id: string, media: ResidentDocument): Promise<boolean>;
   help(fields: Record<string, string>): Promise<string | null>;
+  previousAccount(): Promise<{ id: string; suffix: string } | null>;
+  reuseAccount(id: string, terminate: boolean): Promise<string | null>;
   payout(
     details: Record<string, string>,
     terminate: boolean,
   ): Promise<string | null>;
+}
+
+function cardButton(url: string | undefined): Buttons {
+  return url
+    ? [
+        [
+          {
+            text: "Карта",
+            web_app: { url },
+          },
+        ],
+      ]
+    : [];
+}
+
+function accountPrompt(url: string | undefined) {
+  return say(
+    url
+      ? "Введите номер банковского счёта (20 цифр) или нажмите «Карта», чтобы указать карту в защищённой форме."
+      : "Введите номер банковского счёта для выплаты (20 цифр).",
+    [...cardButton(url), back],
+  );
 }
 
 export function classifyLmEntry(text: string) {
@@ -365,10 +391,48 @@ export async function lmDialog(
         [back],
       );
     }
+    const previous = await actions.previousAccount();
+    if (previous) {
+      const prompt = String(input.updateId);
+      setStep(d, "previous_account", {
+        terminate: String(action === "terminate"),
+        previous: previous.id,
+        prompt,
+      });
+      return say(
+        "Использовать счёт •••• " +
+          previous.suffix +
+          " из последней оплаченной заявки?",
+        [
+          [btn("Подтверждаю этот счёт", "reuse_" + prompt)],
+          [btn("Ввести новые реквизиты", "new_account_" + prompt)],
+          ...cardButton(actions.cardFormLink?.(action === "terminate")),
+          back,
+        ],
+      );
+    }
     setStep(d, "account", { terminate: String(action === "terminate") });
-    return say("Введите номер банковского счёта для выплаты (20 цифр).", [
-      back,
-    ]);
+    return accountPrompt(actions.cardFormLink?.(d.draft.terminate === "true"));
+  }
+  if (
+    d.step === "previous_account" &&
+    p.status === "CONTRACTED" &&
+    d.draft.prompt
+  ) {
+    if (action === "new_account_" + d.draft.prompt) {
+      setStep(d, "account", { terminate: d.draft.terminate! });
+      return accountPrompt(
+        actions.cardFormLink?.(d.draft.terminate === "true"),
+      );
+    }
+    if (action === "reuse_" + d.draft.prompt) {
+      const id = await actions.reuseAccount(
+        d.draft.previous!,
+        d.draft.terminate === "true",
+      );
+      setStep(d, "idle");
+      return payoutResult(id);
+    }
   }
   if (action)
     return say("Кнопка уже не действует. Откройте актуальное меню.", [back]);
@@ -386,12 +450,7 @@ export async function lmDialog(
       d.draft.terminate === "true",
     );
     setStep(d, "idle");
-    return say(
-      id
-        ? "Заявка на выплату передана менеджеру. После перевода придёт уведомление."
-        : "Сейчас оформить заявку невозможно. Проверьте баланс и текущие заявки.",
-      [back],
-    );
+    return payoutResult(id);
   }
   if (d.step === "scan") {
     const m = input.media;
@@ -477,4 +536,13 @@ function contractDocument(url?: string): LmResult {
         buttons: [back],
       }
     : say("Шаблон договора временно недоступен. Попробуйте позже.", [back]);
+}
+
+function payoutResult(id: string | null) {
+  return say(
+    id
+      ? "Заявка на выплату передана менеджеру. После перевода придёт уведомление."
+      : "Сейчас оформить заявку невозможно. Проверьте баланс и текущие заявки.",
+    [back],
+  );
 }

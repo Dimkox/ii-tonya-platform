@@ -44,15 +44,23 @@ const guest: LmProfile = {
   available: 1000,
   balance: 1000,
 };
-function session(profile: LmProfile | null = guest) {
+function session(
+  profile: LmProfile | null = guest,
+  cardFormLink?: (final: boolean) => string,
+) {
   const d: LmDialog = { step: "idle", attempts: 0, draft: {} };
   const a = {
+    ...(cardFormLink ? { cardFormLink } : {}),
     profile: vi.fn(async () => profile),
     consent: vi.fn(async () => guest),
     submit: vi.fn(async () => "00000000-0000-4000-8000-000000000001"),
     attribute: vi.fn(async () => true),
     upload: vi.fn(async () => true),
     help: vi.fn(async () => "help-id"),
+    previousAccount: vi.fn(
+      async (): Promise<{ id: string; suffix: string } | null> => null,
+    ),
+    reuseAccount: vi.fn(async () => "payout-id"),
     payout: vi.fn(async () => "payout-id"),
   } satisfies LmActions;
   let updateId = 0;
@@ -245,3 +253,66 @@ it("offers separate shareable invitations carrying this partner's code", async (
     text: expect.not.stringContaining("?start="),
   });
 });
+it("offers only a masked previous account and binds confirmation to this prompt", async () => {
+  const { d, a, send } = session({
+    ...guest,
+    status: "CONTRACTED",
+    available: 10000,
+  });
+  a.previousAccount.mockResolvedValue({ id: "paid-request", suffix: "1234" });
+  const result = await send("", "lm:payout");
+  expect(result).toMatchObject({ text: expect.stringContaining("•••• 1234") });
+  expect(d.draft).toEqual({
+    terminate: "false",
+    previous: "paid-request",
+    prompt: "1",
+  });
+  await send("", "lm:reuse_0");
+  expect(a.reuseAccount).not.toHaveBeenCalled();
+  await send("", "lm:reuse_1");
+  expect(a.reuseAccount).toHaveBeenCalledWith("paid-request", false);
+  await send("", "lm:reuse_1");
+  expect(a.reuseAccount).toHaveBeenCalledTimes(1);
+});
+
+it("allows entering new details for a final payout without reusing the paid account", async () => {
+  const { a, send } = session({ ...guest, status: "CONTRACTED" });
+  a.previousAccount.mockResolvedValue({ id: "paid-request", suffix: "1234" });
+  await send("/stop");
+  await send("", "lm:terminate");
+  await send("", "lm:new_account_2");
+  await send("40700815000000000000");
+  await send("Банк");
+  expect(a.payout).toHaveBeenCalledWith(
+    { account: "40700815000000000000", bank: "Банк" },
+    true,
+  );
+  expect(a.reuseAccount).not.toHaveBeenCalled();
+});
+it.each([false, true])(
+  "links to a private card form with the confirmed final intent %s",
+  async (final) => {
+    const { send } = session(
+      { ...guest, status: "CONTRACTED", available: 10000 },
+      (requestedFinal) =>
+        "https://ii-tonya.ru/v1/lm/cards?launch=" +
+        (requestedFinal ? "signed-final" : "signed-ordinary"),
+    );
+    if (final) await send("/stop");
+    const reply = await send("", final ? "lm:terminate" : "lm:payout");
+    expect(reply).toMatchObject({
+      buttons: expect.arrayContaining([
+        [
+          {
+            text: "Карта",
+            web_app: {
+              url:
+                "https://ii-tonya.ru/v1/lm/cards?launch=" +
+                (final ? "signed-final" : "signed-ordinary"),
+            },
+          },
+        ],
+      ]),
+    });
+  },
+);

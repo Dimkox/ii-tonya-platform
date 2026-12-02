@@ -116,12 +116,21 @@ export const partnersLmActive = pgTable(
     region: text("region").notNull(),
     email: text("email").notNull(),
     phoneNumber: text("phone_number").notNull(),
+
+    lmCardId: uuid("lm_card_id"),
+    lmCardLast4: text("lm_card_last4"),
+    lmCardBank: text("lm_card_bank"),
+    lmCardEnvelope: text("lm_card_envelope"),
     contractScanFileId: text("contract_scan_file_id").notNull(),
     adminApprovedAt: timestamp("admin_approved_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
   (t) => [
+    check(
+      "lm_card_envelope_consistent",
+      sql`(num_nonnulls(lm_card_id, lm_card_last4, lm_card_bank, lm_card_envelope) = ANY (ARRAY[0, 4])) AND lm_card_last4 ~ '^[0-9]{4}$'::text AND length(lm_card_bank) >= 1 AND length(lm_card_bank) <= 160 AND length(lm_card_envelope) >= 40 AND length(lm_card_envelope) <= 256`,
+    ),
     foreignKey({
       name: "partners_lm_active_contract_id_fkey",
       columns: [t.contractId],
@@ -184,10 +193,27 @@ export const lmPayoutRequests = pgTable(
     requestedAt: timestamp("requested_at", { withTimezone: true })
       .notNull()
       .default(sql`clock_timestamp()`),
+    bankDeclinedAt: timestamp("bank_declined_at", { withTimezone: true }),
+    bankDeclinedBy: bigint("bank_declined_by", { mode: "bigint" }),
+
+    cardEnvelope: text("card_envelope"),
+    cardSubmissionDigest: text("card_submission_digest"),
+    cardRevealedAt: timestamp("card_revealed_at", { withTimezone: true }),
+    cardRevealedBy: bigint("card_revealed_by", { mode: "bigint" }),
+    cardRevealCount: integer("card_reveal_count").notNull().default(0),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    reviewedBy: bigint("reviewed_by", { mode: "bigint" }),
     processedAt: timestamp("processed_at", { withTimezone: true }),
     actorTg: bigint("actor_tg", { mode: "bigint" }),
   },
   (t) => [
+    check(
+      "lm_card_reveal_consistent",
+      sql`card_reveal_count = 0 AND card_revealed_at IS NULL AND card_revealed_by IS NULL OR card_reveal_count > 0 AND card_revealed_at IS NOT NULL AND card_revealed_by IS NOT NULL AND card_revealed_by > 0`,
+    ),
+    unique("lm_payout_requests_card_submission_digest_key").on(
+      t.cardSubmissionDigest,
+    ),
     check(
       "lm_payout_requests_amount_requested_check",
       sql`amount_requested >= 0::numeric`,
@@ -198,7 +224,20 @@ export const lmPayoutRequests = pgTable(
     ),
     check(
       "lm_payout_requests_status_check",
-      sql`status = ANY (ARRAY['REQUESTED'::text, 'PAID'::text, 'ERASED_REVIEW'::text])`,
+      sql`status = ANY (ARRAY['REQUESTED'::text, 'APPROVED_BY_ADMIN'::text, 'REJECTED'::text, 'PAID'::text, 'ERASED_REVIEW'::text])`,
+    ),
+    check(
+      "lm_payout_requests_bank_decline_check",
+      sql`(bank_declined_at IS NULL) = (bank_declined_by IS NULL) AND (bank_declined_at IS NULL OR status = 'REJECTED'::text AND reviewed_at IS NOT NULL AND bank_declined_at >= reviewed_at)`,
+    ),
+    check(
+      "lm_payout_requests_bank_declined_by_check",
+      sql`bank_declined_by > 0`,
+    ),
+    check("lm_payout_requests_reviewed_by_check", sql`reviewed_by > 0`),
+    check(
+      "lm_payout_requests_review_check",
+      sql`(reviewed_at IS NULL) = (reviewed_by IS NULL) AND ((status <> ALL (ARRAY['APPROVED_BY_ADMIN'::text, 'REJECTED'::text])) OR reviewed_at IS NOT NULL) AND (status <> 'REQUESTED'::text OR reviewed_at IS NULL)`,
     ),
     foreignKey({
       name: "lm_payout_requests_partner_id_fkey",
@@ -211,7 +250,9 @@ export const lmPayoutRequests = pgTable(
     ),
     uniqueIndex("lm_payout_one_open")
       .on(t.partnerId)
-      .where(sql`(status = 'REQUESTED'::text)`),
+      .where(
+        sql`(status = ANY (ARRAY['REQUESTED'::text, 'APPROVED_BY_ADMIN'::text]))`,
+      ),
   ],
 );
 
@@ -298,7 +339,7 @@ export const lmEvents = pgTable(
   (t) => [
     check(
       "lm_events_kind_check",
-      sql`kind = ANY (ARRAY['staff_contract'::text, 'staff_scan'::text, 'staff_help'::text, 'staff_payout'::text, 'promo_approved'::text, 'promo_rejected'::text, 'promo_docs'::text, 'promo_paid'::text, 'promo_threshold'::text, 'promo_accrued'::text])`,
+      sql`kind = ANY (ARRAY['staff_contract'::text, 'staff_scan'::text, 'staff_help'::text, 'staff_payout'::text, 'promo_approved'::text, 'promo_rejected'::text, 'promo_docs'::text, 'promo_paid'::text, 'promo_threshold'::text, 'promo_accrued'::text, 'staff_payout_approved'::text, 'promo_payout_rejected'::text])`,
     ),
     uniqueIndex("lm_event_one_accrual_notice")
       .on(t.requestId)

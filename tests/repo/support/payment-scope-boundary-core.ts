@@ -144,6 +144,14 @@ export const SANDBOX_PAYMENT_ALLOWED_RELATIONS = new Set([
 ]);
 
 export const EXPERT_RESIDENCY_ALLOWED_MIGRATION_PATHS = new Set([
+  "packages/db/migrations/0096_lead_manager_card_destination.sql",
+  "packages/db/migrations/meta/0096_snapshot.json",
+  "packages/db/migrations/state/0096_manifest.json",
+  "packages/db/migrations/state/0096_sql_objects.json",
+  "packages/db/migrations/0095_lead_manager_payout_review.sql",
+  "packages/db/migrations/meta/0095_snapshot.json",
+  "packages/db/migrations/state/0095_manifest.json",
+  "packages/db/migrations/state/0095_sql_objects.json",
   "packages/db/migrations/0094_lead_manager_accrual_notice.sql",
   "packages/db/migrations/meta/0094_snapshot.json",
   "packages/db/migrations/state/0094_manifest.json",
@@ -908,7 +916,7 @@ const approvedAutomationArtifactHashes = new Map([
   ],
   [
     "apps/api/src/server.ts",
-    "d90a848b66149a9f6b834cd5beeeef53f360c12bc4ac7116253b1ad502cdcfc3",
+    "9c6041faadaefedcfb7ff29a356517dadac5472b9eca0ae9fb1b3456f961be10",
   ],
 
   [
@@ -1019,7 +1027,7 @@ const approvedAutomationArtifactHashes = new Map([
   ],
   [
     "engineering/opengrep-reviewed-observations.json",
-    "d49e65e482bf39a7ff076ed3ec97da6fab2a624c99bd8c5c4815f24d8b8bedc7",
+    "db5b6566c861190a34923d96a9021b922bf18af43f262ae4c8cfec9a458d47fc",
   ],
 
   [
@@ -1543,6 +1551,38 @@ const approvedDependencySpecifiers = new Map([
   ["zod", "^4.6.6"],
 ]);
 const approvedMigrationHashes = new Map([
+  [
+    "packages/db/migrations/0096_lead_manager_card_destination.sql",
+    "83ac9c93ca179e4bd4bfb83f870f64edf8c8ea8e4d26aa375273ff5b8d5408ae",
+  ],
+  [
+    "packages/db/migrations/meta/0096_snapshot.json",
+    "f5a3e32c3b60cd9349f70ad965e504f14915e8d6272211638e12afd213cb7f41",
+  ],
+  [
+    "packages/db/migrations/state/0096_manifest.json",
+    "05d25e3377b98a514a8acc033b8c2886b5a3dd1ab29bb738af315b37b996e04e",
+  ],
+  [
+    "packages/db/migrations/state/0096_sql_objects.json",
+    "f40228db584e85fc34a998c63dd4271aae5848f234f782d4437d1a25aa92bfdf",
+  ],
+  [
+    "packages/db/migrations/0095_lead_manager_payout_review.sql",
+    "f39dae0c35f64a524978cbaa03780fdb2547823ce4a00e6998ab7bb2ec537604",
+  ],
+  [
+    "packages/db/migrations/meta/0095_snapshot.json",
+    "e552ddb073e2de5f9c7ee0e5cebecddaf2ab348a4b3f56f8604fff1e286a6b44",
+  ],
+  [
+    "packages/db/migrations/state/0095_manifest.json",
+    "e1046b8760f80c592bac5ea186cba415ec8df8590136cd096ab0ede3c78086c9",
+  ],
+  [
+    "packages/db/migrations/state/0095_sql_objects.json",
+    "048a81819fd3d822a6519a6fd20b76d44dbc8af760ff493ba1b039de0d90a0d5",
+  ],
   [
     "packages/db/migrations/0094_lead_manager_accrual_notice.sql",
     "3749a4151b465713883b7258f9b00e997ffd01edb0c109bac56978c28d79ea85",
@@ -2726,7 +2766,7 @@ const approvedMigrationHashes = new Map([
   ],
   [
     "packages/db/migrations/meta/_journal.json",
-    "0b828cdf9b8bb38876216d2f48ad6d443d57f78be04d578d9c5f146cc0a64b94",
+    "054f91146fd97f96276b3cb65b6bfb45420c7764b3c7ed788312ea0c46123a04",
   ],
   [
     "packages/db/migrations/0091_expert_service_offer.sql",
@@ -3961,6 +4001,10 @@ export function isApprovedLargeScopeArtifact(
   read: () => string,
 ): boolean {
   const approvedSizes = new Map<string, number>([
+    ["packages/db/migrations/meta/0096_snapshot.json", 1243926],
+    ["packages/db/migrations/state/0096_sql_objects.json", 1961854],
+    ["packages/db/migrations/meta/0095_snapshot.json", 1241475],
+    ["packages/db/migrations/state/0095_sql_objects.json", 1958476],
     ["packages/db/migrations/meta/0094_snapshot.json", 1239668],
     ["packages/db/migrations/state/0094_sql_objects.json", 1952949],
     ["packages/db/migrations/meta/0093_snapshot.json", 1239143],
