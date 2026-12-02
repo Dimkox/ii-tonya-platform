@@ -8,6 +8,7 @@ export type LmButton = {
   text: string;
   callback_data?: string;
   url?: string;
+  web_app?: { url: string };
   copy_text?: { text: string };
 };
 type Buttons = LmButton[][];
@@ -35,6 +36,7 @@ export type LmProfile = {
   unblock_date?: string;
 };
 export interface LmActions {
+  cardFormUrl?: string;
   profile(): Promise<LmProfile | null>;
   consent(): Promise<LmProfile | null>;
   attribute(code: string): Promise<boolean>;
@@ -47,6 +49,28 @@ export interface LmActions {
     details: Record<string, string>,
     terminate: boolean,
   ): Promise<string | null>;
+}
+
+function cardButton(url: string | undefined, terminate: boolean): Buttons {
+  return url
+    ? [
+        [
+          {
+            text: "Карта",
+            web_app: { url: url + "?final=" + (terminate ? "1" : "0") },
+          },
+        ],
+      ]
+    : [];
+}
+
+function accountPrompt(url: string | undefined, terminate: boolean) {
+  return say(
+    url
+      ? "Введите номер банковского счёта (20 цифр) или нажмите «Карта», чтобы указать карту в защищённой форме."
+      : "Введите номер банковского счёта для выплаты (20 цифр).",
+    [...cardButton(url, terminate), back],
+  );
 }
 
 export function classifyLmEntry(text: string) {
@@ -382,14 +406,13 @@ export async function lmDialog(
         [
           [btn("Подтверждаю этот счёт", "reuse_" + prompt)],
           [btn("Ввести новые реквизиты", "new_account_" + prompt)],
+          ...cardButton(actions.cardFormUrl, action === "terminate"),
           back,
         ],
       );
     }
     setStep(d, "account", { terminate: String(action === "terminate") });
-    return say("Введите номер банковского счёта для выплаты (20 цифр).", [
-      back,
-    ]);
+    return accountPrompt(actions.cardFormUrl, d.draft.terminate === "true");
   }
   if (
     d.step === "previous_account" &&
@@ -398,9 +421,7 @@ export async function lmDialog(
   ) {
     if (action === "new_account_" + d.draft.prompt) {
       setStep(d, "account", { terminate: d.draft.terminate! });
-      return say("Введите номер банковского счёта для выплаты (20 цифр).", [
-        back,
-      ]);
+      return accountPrompt(actions.cardFormUrl, d.draft.terminate === "true");
     }
     if (action === "reuse_" + d.draft.prompt) {
       const id = await actions.reuseAccount(

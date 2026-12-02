@@ -8,7 +8,11 @@ import {
   type LmResult,
 } from "./lm-promo-dialog.js";
 
-export function createLmPromo(db: DrizzleDb, contractUrl?: string) {
+export function createLmPromo(
+  db: DrizzleDb,
+  contractUrl?: string,
+  cardFormUrl?: string,
+) {
   return async (input: LmInput): Promise<LmResult | null> => {
     const uid = input.telegramUserId,
       bot = input.botId;
@@ -54,6 +58,7 @@ export function createLmPromo(db: DrizzleDb, contractUrl?: string) {
         input,
         d,
         {
+          ...(cardFormUrl ? { cardFormUrl } : {}),
           profile: () =>
             value<LmProfile | null>(
               sql`select lm_profile(${uid}::bigint) as value`,

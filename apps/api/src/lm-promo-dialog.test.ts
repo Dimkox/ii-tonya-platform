@@ -44,9 +44,10 @@ const guest: LmProfile = {
   available: 1000,
   balance: 1000,
 };
-function session(profile: LmProfile | null = guest) {
+function session(profile: LmProfile | null = guest, cardFormUrl?: string) {
   const d: LmDialog = { step: "idle", attempts: 0, draft: {} };
   const a = {
+    ...(cardFormUrl ? { cardFormUrl } : {}),
     profile: vi.fn(async () => profile),
     consent: vi.fn(async () => guest),
     submit: vi.fn(async () => "00000000-0000-4000-8000-000000000001"),
@@ -285,3 +286,26 @@ it("allows entering new details for a final payout without reusing the paid acco
   );
   expect(a.reuseAccount).not.toHaveBeenCalled();
 });
+it.each([false, true])(
+  "links to a private card form with the confirmed final intent %s",
+  async (final) => {
+    const { send } = session(
+      { ...guest, status: "CONTRACTED", available: 10000 },
+      "https://ii-tonya.ru/v1/lm/cards",
+    );
+    if (final) await send("/stop");
+    const reply = await send("", final ? "lm:terminate" : "lm:payout");
+    expect(reply).toMatchObject({
+      buttons: expect.arrayContaining([
+        [
+          {
+            text: "Карта",
+            web_app: {
+              url: "https://ii-tonya.ru/v1/lm/cards?final=" + Number(final),
+            },
+          },
+        ],
+      ]),
+    });
+  },
+);
