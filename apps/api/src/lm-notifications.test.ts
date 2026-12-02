@@ -170,3 +170,29 @@ it("notifies the partner of the amount released for the specific rejected reques
   );
   expect(send).toHaveBeenCalledOnce();
 });
+
+it("shows only the masked card and a private-chat instruction to the staff group", async () => {
+  const send = vi.fn(
+    async (_url: string | URL | Request, opts?: RequestInit) => {
+      const body = JSON.parse(String(opts?.body));
+      expect(body.chat_id).toBe("-1001");
+      expect(body.text).toContain("Банк ···· 1234");
+      expect(body.text).toContain("/card " + event.request_id);
+      expect(body.text).not.toContain("private-ref");
+      return Response.json({ ok: true, result: { message_id: 1 } });
+    },
+  );
+  await deliverLmEvent(
+    {
+      ...event,
+      kind: "staff_payout_approved",
+      payload: {
+        amount: 10000,
+        details: { card_ref: "private-ref", last4: "1234", bank: "Банк" },
+      },
+    },
+    destination,
+    send,
+  );
+  expect(send).toHaveBeenCalledOnce();
+});

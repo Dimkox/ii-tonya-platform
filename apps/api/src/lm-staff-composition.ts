@@ -1,3 +1,4 @@
+import { createLmCards, lmCardUrl } from "./lm-cards.js";
 import { sql } from "drizzle-orm";
 import type { RuntimeConfig } from "@ii-tonya/config";
 import type { DrizzleDb } from "@ii-tonya/db";
@@ -121,6 +122,17 @@ export function createLmComposition(
     (!validated && !scope.waitlistLmEnabled)
   )
     return undefined;
+  const cards =
+    validated && scope.waitlistLmEnabled
+      ? createLmCards(
+          db,
+          env,
+          scope.botToken,
+          validated.destination.staffToken,
+          validated.staff.managerIds,
+          scope.botKey,
+        )
+      : undefined;
   const destination: LmDestinations = {
     promoToken: scope.botToken,
     contractAvailable: Boolean(validated && scope.waitlistLmContractUrl),
@@ -133,7 +145,15 @@ export function createLmComposition(
     : sql`kind in ('promo_accrued','promo_threshold','promo_approved','promo_rejected','promo_docs','promo_paid','promo_payout_rejected')`;
   let reconcileAfter = 0;
   return {
-    ...(validated ? { staff: validated.staff } : {}),
+    ...(validated
+      ? {
+          staff: {
+            ...validated.staff,
+            ...(cards ? { cardFormUrl: lmCardUrl } : {}),
+          },
+        }
+      : {}),
+    ...(cards ? { cards } : {}),
     async drain() {
       if (Date.now() >= reconcileAfter) {
         await db.execute(sql`select lm_reconcile_commissions(50)`);

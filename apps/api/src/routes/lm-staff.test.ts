@@ -13,6 +13,7 @@ async function setup() {
   const markPaid = vi.fn(async () => true);
   const capability = {
     staffBotId: "12345",
+    cardFormUrl: "https://ii-tonya.ru/v1/lm/cards",
     chatId: "-1001",
     managerIds: new Set(["456"]),
     webhookSecret: secret,
@@ -57,6 +58,32 @@ async function setup() {
   };
 }
 describe("LM staff decisions", () => {
+  it("opens the manager card form only from the manager's private bot conversation", async () => {
+    const s = await setup();
+    try {
+      const text = "/card " + requestId;
+      const send = (id: number, type: string, chatId: number) =>
+        s.inject({
+          message: {
+            chat: { type, id: chatId },
+            from: { id, is_bot: false },
+            text,
+          },
+        });
+      expect((await send(999, "private", 999)).json()).toEqual({ ok: true });
+      expect((await send(456, "private", 999)).json()).toEqual({ ok: true });
+      expect((await send(456, "supergroup", -1001)).json()).toEqual({
+        ok: true,
+      });
+      const result = (await send(456, "private", 456)).json();
+      expect(result.chat_id).toBe("456");
+      expect(result.reply_markup.inline_keyboard[0][0].web_app.url).toBe(
+        "https://ii-tonya.ru/v1/lm/cards?request=" + requestId,
+      );
+    } finally {
+      await s.app.close();
+    }
+  });
   it("authenticates webhook, assigned staff and group before deciding", async () => {
     const s = await setup();
     try {

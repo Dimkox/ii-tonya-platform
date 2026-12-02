@@ -5,6 +5,7 @@ import { createWindowedRateLimiter } from "../rate-limit.js";
 export type ContractDecision = "approve" | "reject" | "request_docs";
 export interface LmStaffCapability {
   staffBotId: string;
+  cardFormUrl?: string;
   chatId: string;
   managerIds: ReadonlySet<string>;
   webhookSecret: string;
@@ -111,6 +112,37 @@ export const lmStaffRoutes: FastifyPluginAsync<{
       const message = cb?.message ?? b.message;
       const actor = cb?.from ?? b.message?.from;
       const actorId = String(actor?.id);
+      if (
+        !cb &&
+        c.cardFormUrl &&
+        message?.chat?.type === "private" &&
+        String(message.chat.id) === actorId &&
+        c.managerIds.has(actorId) &&
+        !actor?.is_bot &&
+        typeof message.text === "string"
+      ) {
+        const id = new RegExp("^/card (" + uuid + ")$", "u").exec(
+          message.text,
+        )?.[1];
+        if (id && limiter.consume(actorId, 30, 60000))
+          return {
+            method: "sendMessage",
+            chat_id: actorId,
+            protect_content: true,
+            text: "Откройте реквизиты одобренной заявки.",
+            reply_markup: {
+              inline_keyboard: [
+                [
+                  {
+                    text: "Открыть реквизиты",
+                    web_app: { url: c.cardFormUrl + "?request=" + id },
+                  },
+                ],
+              ],
+            },
+          };
+        return { ok: true };
+      }
       if (
         !message ||
         actor?.is_bot ||

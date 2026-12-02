@@ -70,6 +70,7 @@ export function createExpertApplicantComposition(
   db: DrizzleDb,
   config: RuntimeConfig,
   capabilities?: {
+    cardFormUrl?: string;
     receipt?: { vault: PayerReceiptVault; retentionDays: number };
     checkout?: Parameters<
       typeof createExpertSeparatedSalesService
@@ -90,7 +91,13 @@ export function createExpertApplicantComposition(
     : undefined;
   return {
     ...(scope.waitlistLmEnabled
-      ? { leadManager: createLmPromo(db, scope.waitlistLmContractUrl) }
+      ? {
+          leadManager: createLmPromo(
+            db,
+            scope.waitlistLmContractUrl,
+            capabilities?.cardFormUrl,
+          ),
+        }
       : {}),
     separatedSalesEnabled: config.features.expertSeparatedSales === true,
     earlyBirdEnabled:

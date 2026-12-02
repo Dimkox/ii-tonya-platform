@@ -205,12 +205,29 @@ export async function deliverLmEvent(
           : "Одобрена выплата ЛМ ") + String(p.full_name ?? ""),
         "Заявка " + e.request_id,
         "Сумма: " + p.amount + " ₽",
-        "Реквизиты: " +
-          (typeof p.details === "string"
-            ? p.details
-            : Object.values((p.details ?? {}) as Record<string, unknown>).join(
-                " · ",
-              )),
+        ...(p.details &&
+        typeof p.details === "object" &&
+        "card_ref" in p.details
+          ? [
+              "Карта: " +
+                String((p.details as Record<string, unknown>).bank) +
+                " ···· " +
+                String((p.details as Record<string, unknown>).last4),
+              ...(e.kind === "staff_payout_approved"
+                ? [
+                    "В личном чате со служебным ботом отправьте /card " +
+                      e.request_id,
+                  ]
+                : []),
+            ]
+          : [
+              "Реквизиты: " +
+                (typeof p.details === "string"
+                  ? p.details
+                  : Object.values(
+                      (p.details ?? {}) as Record<string, unknown>,
+                    ).join(" · ")),
+            ]),
       ].join("\n");
       keyboard = {
         inline_keyboard:
