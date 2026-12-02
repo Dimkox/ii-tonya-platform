@@ -364,9 +364,13 @@ export function createExpertApplicantService(deps: {
           const offer = await deps.personalOffers?.readPromoIdentity(scope);
           if (!offer && (await deps.repository.isVerificationPending?.(scope)))
             return pendingVerification();
-          return offer
-            ? { status: "handled", text: renderPersonalOffer(offer) }
-            : { status: "unavailable" };
+          if (offer === undefined) return { status: "unavailable" };
+          return {
+            status: "handled",
+            text: offer
+              ? renderPersonalOffer(offer)
+              : "Сейчас для вас нет персонального предложения по тарифу.",
+          };
         }
         const profile =
           /^\/profile ([a-zA-Z0-9_-]{1,100}) (0|1) (online_only|offline|hybrid) ([0-9]{1,18}) (expert|space)$/u.exec(

@@ -1,19 +1,24 @@
+import { randomBytes } from "node:crypto";
 import Fastify from "fastify";
 import { it, expect, vi } from "vitest";
+import type { PersonalOfferView } from "../../../../packages/application/src/expert-personal-offer-service.js";
 import { createExpertApplicantService } from "../../../../packages/application/src/expert-applicant-service.js";
 import { expertApplicantTelegramRoutes } from "./expert-applicant-telegram.js";
-it("renders an actual promo tariff button and routes its click before verification or handoff", async () => {
-  const readPromoIdentity = vi.fn(async () => ({
-    offer_start_date: "2026-10-23T00:00:00.000Z",
-    current_discount_stage: 1,
-    discount_percent: 40,
-    locked_price_monthly: "540000",
-    locked_price_package: "1500000",
-    payment_link_expires_at: "2026-10-27T00:00:00.000Z",
-    remaining_seconds: 300,
-    readiness: "pending_gates" as const,
-    payment_url: null,
-  }));
+async function tariffMenu() {
+  const webhookSecret = randomBytes(24).toString("hex");
+  const readPromoIdentity = vi.fn(
+    async (): Promise<PersonalOfferView | null> => ({
+      offer_start_date: "2026-10-23T00:00:00.000Z",
+      current_discount_stage: 1,
+      discount_percent: 40,
+      locked_price_monthly: "540000",
+      locked_price_package: "1500000",
+      payment_link_expires_at: "2026-10-27T00:00:00.000Z",
+      remaining_seconds: 300,
+      readiness: "pending_gates" as const,
+      payment_url: null,
+    }),
+  );
   const service = createExpertApplicantService({
     enabled: true,
     repository: {
@@ -36,25 +41,30 @@ it("renders an actual promo tariff button and routes its click before verificati
     capability: {
       botId: "123",
       botKey: "promo-menu",
-      webhookSecret: "synthetic-menu-secret",
+      webhookSecret,
       service,
     },
   });
-  try {
-    const send = (text: string, update_id: number) =>
-      app.inject({
-        method: "POST",
-        url: "/v1/webhooks/telegram/expert-promo/promo-menu",
-        headers: { "x-telegram-bot-api-secret-token": "synthetic-menu-secret" },
-        payload: {
-          update_id,
-          message: {
-            from: { id: 456 },
-            chat: { id: 456, type: "private" },
-            text,
-          },
+  const send = (text: string, update_id: number) =>
+    app.inject({
+      method: "POST",
+      url: "/v1/webhooks/telegram/expert-promo/promo-menu",
+      headers: { "x-telegram-bot-api-secret-token": webhookSecret },
+      payload: {
+        update_id,
+        message: {
+          from: { id: 456 },
+          chat: { id: 456, type: "private" },
+          text,
         },
-      });
+      },
+    });
+  return { app, send, readPromoIdentity };
+}
+
+it("renders an actual promo tariff button and routes its click before verification or handoff", async () => {
+  const { app, send, readPromoIdentity } = await tariffMenu();
+  try {
     const start = await send("/start", 1);
     expect(start.statusCode).toBe(200);
     expect(start.json()).toMatchObject({
@@ -77,6 +87,36 @@ it("renders an actual promo tariff button and routes its click before verificati
       telegramUserId: "456",
       chatId: "456",
     });
+  } finally {
+    await app.close();
+  }
+});
+
+it("accepts a tariff query when the user has no current offer", async () => {
+  const { app, send, readPromoIdentity } = await tariffMenu();
+  try {
+    readPromoIdentity.mockResolvedValue(null);
+    const button = await send("Мой актуальный тариф", 1);
+    const command = await send("/my_tariff", 2);
+    for (const response of [button, command]) {
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({
+        method: "sendMessage",
+        text: "Сейчас для вас нет персонального предложения по тарифу.",
+      });
+    }
+  } finally {
+    await app.close();
+  }
+});
+
+it("asks Telegram to retry when reading the offer fails", async () => {
+  const { app, send, readPromoIdentity } = await tariffMenu();
+  try {
+    readPromoIdentity.mockRejectedValue(new Error("storage unavailable"));
+    const response = await send("Мой актуальный тариф", 1);
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toEqual({ error: "expert_applicant_unavailable" });
   } finally {
     await app.close();
   }
