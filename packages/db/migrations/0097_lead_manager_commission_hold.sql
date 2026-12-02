@@ -28,12 +28,19 @@ BEGIN
  SELECT * INTO success FROM public.early_bird_payment_successes WHERE intent_id=target_intent AND user_id=target_user FOR UPDATE;
  IF NOT FOUND OR target_amount IS DISTINCT FROM original.total_minor OR target_occurred<success.captured_at THEN RAISE EXCEPTION 'early_bird_refund_source'; END IF;
  IF EXISTS(SELECT 1 FROM public.early_bird_refund_reconciliation WHERE intent_id=target_intent OR provider_refund_id=target_refund) THEN RAISE EXCEPTION 'early_bird_refund_reconciliation_required'; END IF;
- PERFORM public.lm_store_refund_time(target_refund,target_intent,'wave',target_occurred);
  SELECT * INTO prior FROM public.early_bird_payment_full_refunds WHERE intent_id=target_intent FOR UPDATE;
  IF FOUND THEN
-   IF prior.user_id<>target_user OR prior.provider_refund_id<>target_refund OR prior.evidence_digest<>target_evidence OR prior.amount_minor<>target_amount THEN RAISE EXCEPTION 'early_bird_refund_conflict'; END IF;
+   IF ROW(prior.user_id,prior.provider_refund_id,prior.evidence_digest,prior.amount_minor)
+      IS DISTINCT FROM ROW(target_user,target_refund,target_evidence,target_amount) THEN RAISE EXCEPTION 'early_bird_refund_conflict'; END IF;
+   -- A replay may use the persisted local observation or the original provider
+   -- time. A legacy digest alone cannot establish a missing provider clock.
+   IF EXISTS(SELECT 1 FROM public.lm_provider_refund_times t WHERE t.provider_refund_id=target_refund
+      AND (t.source_id<>target_intent OR t.source_kind<>'wave'
+           OR target_occurred NOT IN (t.provider_created_at,prior.occurred_at)))
+      THEN RAISE EXCEPTION 'lm_refund_time_conflict'; END IF;
    RETURN;
  END IF;
+ PERFORM public.lm_store_refund_time(target_refund,target_intent,'wave',target_occurred);
  first_observed:=clock_timestamp();
  IF first_observed < success.captured_at THEN RAISE EXCEPTION 'early_bird_refund_source'; END IF;
  SELECT ends_at INTO effective_end FROM public.early_bird_effective_coverages WHERE intent_id=target_intent;

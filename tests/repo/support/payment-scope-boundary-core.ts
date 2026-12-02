@@ -1557,7 +1557,7 @@ const approvedDependencySpecifiers = new Map([
 const approvedMigrationHashes = new Map([
   [
     "packages/db/migrations/0097_lead_manager_commission_hold.sql",
-    "8c7918c3c7a0efe3d32de29551098712a6b6cfdb55395fb4e24331a6e491d0bc",
+    "4bbe2e274b5a648d92aa2e97a869a1224ea5f73088e4c5670283c305d40d93a5",
   ],
   [
     "packages/db/migrations/meta/0097_snapshot.json",

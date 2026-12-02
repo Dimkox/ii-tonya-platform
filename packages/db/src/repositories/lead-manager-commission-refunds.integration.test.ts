@@ -205,6 +205,62 @@ it.each(["residency", "wave", "deferred"] as const)(
   },
 );
 
+it("keeps a Wave refund's provider clock distinct from an exact canonical replay", async () => {
+  const { pool, paid, original, position } = await posted("wave", 4750);
+  const seen = new Date(+paid + 32 * day);
+  const actual = new Date(+paid + 29 * day);
+  const other = new Date(+paid + 31 * day);
+  const id = randomUUID();
+  const digest = "sha256:" + createHash("sha256").update(id).digest("hex");
+  await pool.query(
+    "insert into early_bird_payment_full_refunds values($1,$2,1000,$3,$4,$5)",
+    [original.fact, original.buyer, seen, id, digest],
+  );
+  const replay = (at: Date, evidence = digest) =>
+    pool.query("select early_bird_record_full_refund($1,$2,$3,$4,1000,$5)", [
+      original.fact,
+      original.buyer,
+      id,
+      evidence,
+      at,
+    ]);
+  const times = () =>
+    pool.query(
+      "select provider_created_at from lm_provider_refund_times where provider_refund_id=$1",
+      [id],
+    );
+
+  // An old canonical row carries its local observation, not the provider clock.
+  await replay(seen);
+  await replay(other);
+  await replay(actual);
+  expect((await times()).rows).toEqual([]);
+  expect(await position()).toEqual({
+    refunded_at: null,
+    timing_review_required: true,
+  });
+
+  // A post-0097 refund has immutable timing persisted on first recording.
+  await pool.query("select lm_store_refund_time($1,$2,'wave',$3)", [
+    id,
+    original.fact,
+    actual,
+  ]);
+  await replay(seen);
+  await replay(actual);
+  await expect(replay(other)).rejects.toThrow("lm_refund_time_conflict");
+  const differentDigest =
+    "sha256:" + createHash("sha256").update(randomUUID()).digest("hex");
+  await expect(replay(seen, differentDigest)).rejects.toThrow(
+    "early_bird_refund_conflict",
+  );
+  expect((await times()).rows).toEqual([{ provider_created_at: actual }]);
+  expect(await position()).toEqual({
+    refunded_at: actual,
+    timing_review_required: false,
+  });
+});
+
 async function posted(source: Source, tg: number) {
   const pool = fixture.db.$client,
     buyer = randomUUID(),
@@ -246,7 +302,7 @@ it("uses the last effective residency refund part even when the earlier one is p
 });
 
 it.each(["wave", "deferred"] as const)(
-  "replays the verified %s effective time independently of arrival",
+  "uses only independently bound evidence when replaying a historical %s refund",
   async (source) => {
     for (const [index, refundDay] of [29, 31].entries()) {
       const tg = (source === "wave" ? 4500 : 4600) + index;
@@ -312,13 +368,14 @@ it.each(["wave", "deferred"] as const)(
       });
       await replay();
       await replay();
+      const historicalWave = source === "wave";
       expect(await position()).toEqual({
-        refunded_at: refundDay < 30 ? actual : null,
-        timing_review_required: false,
+        refunded_at: !historicalWave && refundDay < 30 ? actual : null,
+        timing_review_required: historicalWave,
       });
       expect(await profile()).toMatchObject({
-        available: refundDay < 30 ? 0 : 1000,
-        under_review: 0,
+        available: historicalWave || refundDay < 30 ? 0 : 1000,
+        under_review: historicalWave ? 1000 : 0,
       });
     }
   },
