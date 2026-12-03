@@ -36631,6 +36631,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "invalidation_record": {
+          "name": "invalidation_record",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "state": {
           "name": "state",
           "type": "text",
@@ -36661,7 +36667,7 @@
           "isUnique": true,
           "concurrently": false,
           "method": "btree",
-          "where": "(state <> 'PAID_TO_MANAGER'::text)",
+          "where": "(state = ANY (ARRAY['READY_FOR_PAYOUT'::text, 'DEFERRED'::text]))",
           "with": {}
         }
       },
@@ -36686,7 +36692,7 @@
       "checkConstraints": {
         "focus_group_payout_batches_state_check": {
           "name": "focus_group_payout_batches_state_check",
-          "value": "state = ANY (ARRAY['READY_FOR_PAYOUT'::text, 'DEFERRED'::text, 'PAID_TO_MANAGER'::text])"
+          "value": "state = ANY (ARRAY['READY_FOR_PAYOUT'::text, 'DEFERRED'::text, 'PAID_TO_MANAGER'::text, 'INVALIDATED'::text])"
         }
       },
       "policies": {},

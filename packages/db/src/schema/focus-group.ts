@@ -6,6 +6,7 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   pgTable,
   primaryKey,
   smallint,
@@ -265,6 +266,7 @@ export const focusGroupPayoutBatches = pgTable(
     managerAttemptAt: timestamp("manager_attempt_at", { withTimezone: true }),
     staffNoticeAt: timestamp("staff_notice_at", { withTimezone: true }),
     staffAttemptAt: timestamp("staff_attempt_at", { withTimezone: true }),
+    invalidationRecord: jsonb("invalidation_record"),
     state: text().default("READY_FOR_PAYOUT").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .default(sql`clock_timestamp()`)
@@ -273,7 +275,9 @@ export const focusGroupPayoutBatches = pgTable(
   (table) => [
     uniqueIndex("focus_group_one_open_payout")
       .using("btree", table.salesManagerId.asc().nullsLast().op("uuid_ops"))
-      .where(sql`(state <> 'PAID_TO_MANAGER'::text)`),
+      .where(
+        sql`(state = ANY (ARRAY['READY_FOR_PAYOUT'::text, 'DEFERRED'::text]))`,
+      ),
     foreignKey({
       columns: [table.salesManagerId],
       foreignColumns: [focusGroupSalesManagers.id],
@@ -281,7 +285,7 @@ export const focusGroupPayoutBatches = pgTable(
     }),
     check(
       "focus_group_payout_batches_state_check",
-      sql`state = ANY (ARRAY['READY_FOR_PAYOUT'::text, 'DEFERRED'::text, 'PAID_TO_MANAGER'::text])`,
+      sql`state = ANY (ARRAY['READY_FOR_PAYOUT'::text, 'DEFERRED'::text, 'PAID_TO_MANAGER'::text, 'INVALIDATED'::text])`,
     ),
   ],
 );

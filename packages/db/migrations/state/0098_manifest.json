@@ -497,9 +497,9 @@
     {
       "idx": 98,
       "tag": "0098_focus_group_sales_manager",
-      "sha256": "a30bd6d9cd2f8607d06679bac0d4031cc7389ebf92bee0963ae9e4754cc54200"
+      "sha256": "af47f8adaceadfb59c09880defac7064feb5a29aec2648a35a5c49551cdf5262"
     }
   ],
-  "snapshotSha256": "f88d9883b5fb3d945023f822210aefa9cbe618e39f7d28f91869e9dca3aee4ab",
-  "sqlObjectsSha256": "b0d358e8cfc05565b5935103ecbe2a8138a069294e2e4d75aa33cc4961a18494"
+  "snapshotSha256": "fd9319af40ec9073a809c929471fe8ea0153daea37a5f532e39f57721d84f479",
+  "sqlObjectsSha256": "b85d3ed0dbb750e28e07bf657f0fdff7a2a9104958b7a01dc2966f11ca67a967"
 }

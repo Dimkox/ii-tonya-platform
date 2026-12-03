@@ -301,7 +301,7 @@ BEGIN
   IF captured IS NULL OR NOT isfinite(captured) OR captured > clock_timestamp() THEN
     RAISE EXCEPTION 'fg_capture_time_invalid';
   END IF;
-  PERFORM 1 FROM public.focus_group_members WHERE id=(SELECT member_id FROM public.focus_group_payment_intents WHERE id=intent_id) FOR UPDATE;
+  PERFORM 1 FROM public.focus_group_members WHERE id=(SELECT member_id FROM public.focus_group_payment_intents WHERE id=intent_id) FOR NO KEY UPDATE;
   UPDATE public.focus_group_payment_intents SET captured_at = captured
     WHERE id = intent_id AND provider_payment_id = payment_id
       AND amount_minor = observed_minor AND currency = observed_currency
@@ -336,11 +336,12 @@ CREATE TABLE focus_group_payout_batches (
   manager_attempt_at timestamptz,
   staff_notice_at timestamptz,
   staff_attempt_at timestamptz,
-  state text NOT NULL DEFAULT 'READY_FOR_PAYOUT' CHECK (state IN ('READY_FOR_PAYOUT','DEFERRED','PAID_TO_MANAGER')),
+  invalidation_record jsonb,
+  state text NOT NULL DEFAULT 'READY_FOR_PAYOUT' CHECK (state IN ('READY_FOR_PAYOUT','DEFERRED','PAID_TO_MANAGER','INVALIDATED')),
   created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE UNIQUE INDEX focus_group_one_open_payout ON focus_group_payout_batches(sales_manager_id)
-  WHERE state <> 'PAID_TO_MANAGER';
+  WHERE state IN ('READY_FOR_PAYOUT','DEFERRED');
 CREATE TABLE focus_group_payout_items (
   member_id uuid PRIMARY KEY REFERENCES focus_group_members(id),
   batch_id uuid NOT NULL REFERENCES focus_group_payout_batches(id),
@@ -355,7 +356,7 @@ BEGIN
   PERFORM 1 FROM public.focus_group_sales_managers WHERE id = manager FOR UPDATE;
   IF NOT FOUND THEN RETURN NULL; END IF;
   SELECT id INTO batch FROM public.focus_group_payout_batches
-    WHERE sales_manager_id = manager AND state <> 'PAID_TO_MANAGER';
+    WHERE sales_manager_id = manager AND state IN ('READY_FOR_PAYOUT','DEFERRED');
   IF FOUND THEN RETURN batch; END IF;
   INSERT INTO public.focus_group_payout_batches(sales_manager_id) VALUES(manager) RETURNING id INTO batch;
   INSERT INTO public.focus_group_payout_items(member_id,batch_id,commission_minor)
@@ -392,7 +393,7 @@ BEGIN
     WHERE m.bot_key=scope_key AND NOT EXISTS (
       SELECT 1 FROM public.focus_group_payout_items i WHERE i.member_id=c.member_id
     ) AND NOT EXISTS (
-      SELECT 1 FROM public.focus_group_payout_batches b WHERE b.sales_manager_id=m.id AND b.state <> 'PAID_TO_MANAGER'
+      SELECT 1 FROM public.focus_group_payout_batches b WHERE b.sales_manager_id=m.id AND b.state IN ('READY_FOR_PAYOUT','DEFERRED')
     )
     GROUP BY c.sales_manager_id HAVING count(*) >= 5 ORDER BY c.sales_manager_id
   LOOP
@@ -422,7 +423,7 @@ BEGIN
   SELECT b.state INTO current_state FROM public.focus_group_payout_batches b
     JOIN public.focus_group_sales_managers m ON m.id=b.sales_manager_id
     WHERE b.id=batch AND m.bot_key=scope_key FOR UPDATE OF b;
-  IF NOT FOUND OR current_state='PAID_TO_MANAGER'
+  IF NOT FOUND OR current_state NOT IN ('READY_FOR_PAYOUT','DEFERRED')
     OR (action_name='defer' AND current_state <> 'READY_FOR_PAYOUT') THEN RETURN false; END IF;
   INSERT INTO public.focus_group_payout_decisions(batch_id,action,actor_tg,reason)
     VALUES(batch,action_name,actor,trim(explanation));
@@ -473,17 +474,41 @@ CREATE TRIGGER fg_lead_manager_on_capture AFTER UPDATE OF captured_at ON focus_g
 CREATE FUNCTION fg_record_provider_refund(payment_id text, refund_id text, minor bigint, effective timestamptz)
 RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE intent public.focus_group_payment_intents%ROWTYPE; refunded bigint; total bigint; last_refund timestamptz;
+  manager uuid; open_batch uuid;
 BEGIN
   SELECT * INTO STRICT intent FROM public.focus_group_payment_intents WHERE provider_payment_id=payment_id;
-  PERFORM 1 FROM public.focus_group_members WHERE id=intent.member_id FOR UPDATE;
+  PERFORM 1 FROM public.focus_group_members WHERE id=intent.member_id FOR NO KEY UPDATE;
   IF intent.captured_at IS NULL OR minor IS NULL OR minor<=0 OR effective IS NULL OR NOT isfinite(effective)
     OR effective<intent.captured_at OR effective>clock_timestamp() THEN RAISE EXCEPTION 'fg_refund_invalid'; END IF;
+  -- Serialize with batch preparation first, then with the staff decision on that batch.
+  SELECT sm.id INTO manager FROM public.focus_group_sales_managers sm
+    JOIN public.focus_group_members m ON m.sales_manager_id=sm.id
+    WHERE m.id=intent.member_id FOR UPDATE OF sm;
+  IF manager IS NOT NULL THEN
+    SELECT b.id INTO open_batch FROM public.focus_group_payout_batches b
+      JOIN public.focus_group_payout_items i ON i.batch_id=b.id
+      WHERE i.member_id=intent.member_id AND b.state IN ('READY_FOR_PAYOUT','DEFERRED')
+      FOR UPDATE OF b;
+  END IF;
   INSERT INTO public.focus_group_refunds VALUES(refund_id,intent.id,minor,effective) ON CONFLICT DO NOTHING;
   IF NOT EXISTS (SELECT 1 FROM public.focus_group_refunds r WHERE r.provider_refund_id=refund_id
     AND r.intent_id=intent.id AND r.amount_minor=minor AND r.provider_created_at=effective)
     THEN RAISE EXCEPTION 'fg_refund_conflict'; END IF;
   IF (SELECT sum(amount_minor) FROM public.focus_group_refunds WHERE intent_id=intent.id)>intent.amount_minor
     THEN RAISE EXCEPTION 'fg_excess_refund'; END IF;
+  IF open_batch IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM public.focus_group_sales_commissions c WHERE c.member_id=intent.member_id
+  ) THEN
+    -- Keep the old UUID and staff decisions for audit. Its buttons can never approve a new batch.
+    UPDATE public.focus_group_payout_batches SET state='INVALIDATED',
+      invalidation_record=jsonb_build_object('refund_id',refund_id,'invalidated_at',clock_timestamp(),
+        'items',(SELECT jsonb_agg(jsonb_build_object('member_id',i.member_id,
+          'commission_minor',i.commission_minor) ORDER BY i.member_id)
+          FROM public.focus_group_payout_items i WHERE i.batch_id=open_batch))
+      WHERE id=open_batch;
+    DELETE FROM public.focus_group_payout_items WHERE batch_id=open_batch;
+    PERFORM public.fg_prepare_manager_payout(manager);
+  END IF;
   SELECT sum(r.amount_minor), max(r.provider_created_at) INTO refunded,last_refund
     FROM public.focus_group_refunds r JOIN public.focus_group_payment_intents p ON p.id=r.intent_id
     WHERE p.member_id=intent.member_id;
