@@ -306,7 +306,8 @@ esac`,
   };
 }
 
-describe("native cutover remote fault drill", () => {
+// Allow the 15-second subprocess deadline to report a failure before Vitest does.
+describe("native cutover remote fault drill", { timeout: 20_000 }, () => {
   it("retains the heartbeat baseline across a slow poll update between sampling pairs", () => {
     const r = drill("slow-poll");
     expect(r.error).toBeUndefined();
