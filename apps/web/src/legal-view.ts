@@ -22,6 +22,12 @@ function renderDocumentBody(text: string, title: string): string {
         return "";
       }
       const safe = escapeHtml(line);
+      if (line === "Для участников закрытой Фокус-группы (FG) действуют специальные условия, изложенные в Приложении №1.") {
+        return `<p><a href="#focus-group-appendix">${safe}</a></p>`;
+      }
+      if (line === "# 📄 ПРИЛОЖЕНИЕ №1 К ПУБЛИЧНОЙ ОФЕРТЕ") {
+        return `<h2 id="focus-group-appendix" tabindex="-1">${safe}</h2>`;
+      }
       if (
         /^(?:РАЗДЕЛ\s+\d+\.|\d+\.\s+[A-ZА-ЯЁ][A-ZА-ЯЁ0-9\s,]+$)/u.test(line)
       ) {
