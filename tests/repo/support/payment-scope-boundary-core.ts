@@ -1126,7 +1126,7 @@ const approvedAutomationArtifactHashes = new Map([
   ],
   [
     "scripts/experimental/yookassa_gateway/test_ipc.py",
-    "a1a29c13fa4c8f29c5cdc8b2e71f64149838cdb061031f07581ac7c7f57b3acf",
+    "50200ad313d9f379862594c597a92fdbd0b69f97778e76604cc00b284cd098a9",
   ],
   [
     "scripts/experimental/yookassa_gateway/test_launcher.py",
