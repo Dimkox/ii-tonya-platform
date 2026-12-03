@@ -1,3 +1,4 @@
+import { createPaymentsPilotServerOptions } from "./payments-pilot.js";
 import type { RuntimeConfig } from "@ii-tonya/config";
 import { PostgresWebhookInboxRepository, type DrizzleDb } from "@ii-tonya/db";
 import { createYooKassaClient } from "@ii-tonya/integrations";
@@ -15,7 +16,7 @@ export function createFocusGroupPaymentOptions(
     !config.features.yookassa ||
     !shop ||
     config.yookassaGateway ||
-    config.paymentsPilot
+    (config.paymentsPilot && config.paymentsPilot.checkoutEnabled !== false)
   )
     return undefined;
   const secretKey = env.YOOKASSA_SECRET_KEY;
@@ -44,4 +45,16 @@ export function createFocusGroupPaymentOptions(
     },
     yookassaWebhook,
   };
+}
+
+export function createDirectShopServerOptions(
+  config: RuntimeConfig,
+  db: DrizzleDb,
+  env: NodeJS.ProcessEnv = process.env,
+) {
+  const pilot = createPaymentsPilotServerOptions(config, db, { env });
+  const focusGroup = createFocusGroupPaymentOptions(config, db, env);
+  if (!focusGroup) return pilot;
+  if (!pilot) return focusGroup;
+  return { ...pilot, focusGroupCheckout: focusGroup.focusGroupCheckout };
 }

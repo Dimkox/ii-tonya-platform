@@ -20,15 +20,12 @@ import {
   type EarlyBirdOwnerRuntimeConfiguration,
 } from "./expert-early-bird-runtime-composition.js";
 import { loadEarlyBirdGatewayBootstrap } from "./early-bird-gateway-bootstrap.js";
-import {
-  createPaymentsPilotServerOptions,
-  type PaymentsPilotService,
-} from "./payments-pilot.js";
+import type { PaymentsPilotService } from "./payments-pilot.js";
 import type { createPostgresEarlyBirdAuthority } from "./expert-early-bird-authority.js";
 import { PostgresReceiptRevocationOutbox } from "@ii-tonya/db";
 import { createPostgresClientConversationService } from "./client-conversation-composition.js";
 import { ExperimentalGatewayIpc } from "@ii-tonya/integrations";
-import { createFocusGroupPaymentOptions } from "./focus-group-payment-options.js";
+import { createDirectShopServerOptions } from "./focus-group-payment-options.js";
 import { createReceiptContactFence } from "./receipt-disclosure-contact-fence.js";
 import type { TestExpertTrialMetricEvent } from "@ii-tonya/application";
 import {
@@ -1221,8 +1218,7 @@ export async function main(injectedLifecycle?: ServerLifecycle): Promise<void> {
       injectedLifecycle ??
       createDefaultLifecycle(
         bootstrap?.serverOptions(db) ??
-          createPaymentsPilotServerOptions(config, db) ??
-          createFocusGroupPaymentOptions(config, db),
+          createDirectShopServerOptions(config, db),
       );
     lifecycle = bootstrap
       ? {
