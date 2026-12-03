@@ -30,6 +30,7 @@ const PAYMENTS_PILOT_ROUTE_IDENTIFIER_PATHS = new Set([
 ]);
 
 export const YOOKASSA_PAYMENT_ALLOWED_PATHS = new Set([
+  "packages/integrations/src/yookassa/focus-group-payment.ts",
   "packages/integrations/src/yookassa/public-expert-gateway-contracts.ts",
   "packages/integrations/src/yookassa/public-expert-gateway.ts",
   "packages/integrations/src/yookassa/public-expert-recovery.ts",
@@ -144,6 +145,10 @@ export const SANDBOX_PAYMENT_ALLOWED_RELATIONS = new Set([
 ]);
 
 export const EXPERT_RESIDENCY_ALLOWED_MIGRATION_PATHS = new Set([
+  "packages/db/migrations/0098_focus_group_sales_manager.sql",
+  "packages/db/migrations/meta/0098_snapshot.json",
+  "packages/db/migrations/state/0098_manifest.json",
+  "packages/db/migrations/state/0098_sql_objects.json",
   "packages/db/migrations/0097_lead_manager_commission_hold.sql",
   "packages/db/migrations/meta/0097_snapshot.json",
   "packages/db/migrations/state/0097_manifest.json",
@@ -642,6 +647,34 @@ const approvedPaymentBoundaryPaths = new Set([
 ]);
 const approvedPaymentBoundaryHashes = new Map([
   [
+    "packages/integrations/src/yookassa/focus-group-payment.ts",
+    "658a8378a96c216cdb971f93fe1af9ba04ca3add8759caecdffeda258d98bc5b",
+  ],
+  [
+    "packages/db/src/schema/focus-group.ts",
+    "e15d2aeab852b1677cf9c64bdd241e9cae387baf5f139a725d571eafdb4784e3",
+  ],
+  [
+    "apps/api/src/focus-group-payment-options.ts",
+    "0ff9b774c010b94b60f7b6edb63cd8c0934679bf00633912cf8da1c15297b74c",
+  ],
+  [
+    "apps/api/src/focus-group-payment-options.test.ts",
+    "49db087cb536863dd92df58ac96488bc5001b967df4bb2aa562dc1a5b3e881eb",
+  ],
+  [
+    "apps/api/src/payments-pilot.ts",
+    "920995be6828c1a561d9b57307985d8bab2079679ed343b78be4d586ec537ec6",
+  ],
+  [
+    "packages/config/src/expert-applicant-config.ts",
+    "c3628be4ef48e84eafc2c0af9d4937ec3c0f1f9d430729cfa690f05f07605e80",
+  ],
+  [
+    ".env.example",
+    "62c24edbc614292957ea99fde3bc7c15a9e6c6286360308ffea28b8c86b53bca",
+  ],
+  [
     "packages/integrations/src/yookassa/public-expert-gateway-contracts.ts",
     "06020f93a396eec4258edbb0fe797d508036c571e40a6346ed6fa9b15028f366",
   ],
@@ -665,7 +698,7 @@ const approvedPaymentBoundaryHashes = new Map([
   ],
   [
     "packages/db/src/schema/index.ts",
-    "f6b4ddd03151b2bdc3ea184311a2380b060e3d9c48365c9196c3393ba713432b",
+    "b73b811e2ff99fbf9577fe5771c2a0695d2a4b10c6aa6cd8ecf72e68e64e54e3",
   ],
   [
     "apps/api/src/routes/public-client-catalog.ts",
@@ -711,7 +744,7 @@ const approvedPaymentBoundaryHashes = new Map([
   ],
   [
     "packages/integrations/src/index.ts",
-    "c43f83fe6d6cec4faf61f7532bd10175b1d9486ac66e34b9e668739e55e6afed",
+    "e18afcfebf4c972b5ceff6fe837cc3db07044349a17dde9a2416e0a18583cbb4",
   ],
   [
     "packages/integrations/src/payment/disabled-payment-adapter.ts",
@@ -920,7 +953,7 @@ const approvedAutomationArtifactHashes = new Map([
   ],
   [
     "apps/api/src/server.ts",
-    "9c6041faadaefedcfb7ff29a356517dadac5472b9eca0ae9fb1b3456f961be10",
+    "05e47cd00a210b2e3079cd9c09e34cbcb298cd0987d89651f36171923979f7c2",
   ],
 
   [
@@ -1348,7 +1381,7 @@ const approvedAutomationArtifactHashes = new Map([
   ],
   [
     "scripts/validate-runtime-env.sh",
-    "c1bd743255d6f3fa8c827795b438124ab9b32fc1df60a42c4ea3796f34642965",
+    "bf859da2c19461be804c41809918a268a76c517d88a61b27db172bf35946b252",
   ],
   // Local pre-push gate remains an additional check before the hosted gates run.
   [
@@ -1555,6 +1588,22 @@ const approvedDependencySpecifiers = new Map([
   ["zod", "^4.6.6"],
 ]);
 const approvedMigrationHashes = new Map([
+  [
+    "packages/db/migrations/0098_focus_group_sales_manager.sql",
+    "a30bd6d9cd2f8607d06679bac0d4031cc7389ebf92bee0963ae9e4754cc54200",
+  ],
+  [
+    "packages/db/migrations/meta/0098_snapshot.json",
+    "f88d9883b5fb3d945023f822210aefa9cbe618e39f7d28f91869e9dca3aee4ab",
+  ],
+  [
+    "packages/db/migrations/state/0098_manifest.json",
+    "f1939259014d0d436a3c433636951b941ac3ab0e18d5d8638d52e7cd8ea36dd9",
+  ],
+  [
+    "packages/db/migrations/state/0098_sql_objects.json",
+    "b0d358e8cfc05565b5935103ecbe2a8138a069294e2e4d75aa33cc4961a18494",
+  ],
   [
     "packages/db/migrations/0097_lead_manager_commission_hold.sql",
     "4bbe2e274b5a648d92aa2e97a869a1224ea5f73088e4c5670283c305d40d93a5",
@@ -2674,7 +2723,7 @@ const approvedMigrationHashes = new Map([
   ],
   [
     "packages/db/migrations/meta/_journal.json",
-    "0dc3de364b715c500e3eae93e4356777af5fa868ba1f4cd98cc84c742287c72f",
+    "7a9d5b0dcb019e1e7d2f23c89bf8aafa662e7a5143d76e26135f6bd0f56ebd68",
   ],
   [
     "packages/db/migrations/meta/0000_snapshot.json",
@@ -2786,7 +2835,7 @@ const approvedMigrationHashes = new Map([
   ],
   [
     "packages/db/migrations/meta/_journal.json",
-    "0dc3de364b715c500e3eae93e4356777af5fa868ba1f4cd98cc84c742287c72f",
+    "7a9d5b0dcb019e1e7d2f23c89bf8aafa662e7a5143d76e26135f6bd0f56ebd68",
   ],
   [
     "packages/db/migrations/0091_expert_service_offer.sql",
@@ -2814,6 +2863,21 @@ const approvedMigrationHashes = new Map([
   ],
 ]);
 const approvedDatabaseRelations = new Set([
+  "focus_group_chat_invites",
+  "focus_group_installment_reminders",
+  "focus_group_members",
+  "focus_group_onboarding_requests",
+  "focus_group_outstanding_commissions",
+  "focus_group_payment_intents",
+  "focus_group_payout_batches",
+  "focus_group_payout_decisions",
+  "focus_group_payout_items",
+  "focus_group_payout_runs",
+  "focus_group_pending_installments",
+  "focus_group_refunds",
+  "focus_group_sale_notices",
+  "focus_group_sales_commissions",
+  "focus_group_sales_managers",
   "partners_lm_temp",
   "lm_contract_requests",
   "partners_lm_active",
@@ -4023,6 +4087,8 @@ export function isApprovedLargeScopeArtifact(
   read: () => string,
 ): boolean {
   const approvedSizes = new Map<string, number>([
+    ["packages/db/migrations/meta/0098_snapshot.json", 1286775],
+    ["packages/db/migrations/state/0098_sql_objects.json", 2041549],
     ["packages/db/migrations/meta/0097_snapshot.json", 1250755],
     ["packages/db/migrations/state/0097_sql_objects.json", 1973517],
     ["packages/db/migrations/meta/0096_snapshot.json", 1243926],
