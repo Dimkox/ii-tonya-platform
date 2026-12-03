@@ -136,7 +136,7 @@ export function createExpertApplicantComposition(
                 input.text,
                 input.callbackData,
                 async () => {
-                  const rows = await db.execute<{ code: string }>(
+                  const rows = await db.execute<{ code: string | null }>(
                     sql`select fg_register_sales_manager(${scope.botKey}, ${input.telegramUserId}::bigint) as code`,
                   );
                   return rows.rows[0]!.code;
@@ -166,6 +166,12 @@ export function createExpertApplicantComposition(
                   return rows.rows[0]?.source ?? null;
                 },
                 focusCheckout?.(input),
+                async () => {
+                  const result = await db.execute<{ waiting: boolean }>(
+                    sql`select fg_decline_offer(${scope.botKey},${input.telegramUserId}::bigint) as waiting`,
+                  );
+                  return result.rows[0]?.waiting === true;
+                },
               )
             );
           },

@@ -4,6 +4,7 @@ CREATE TABLE focus_group_sales_managers (
   telegram_user_id bigint NOT NULL CHECK (telegram_user_id > 0),
   promo_code text NOT NULL UNIQUE DEFAULT
     ('MP_FG_' || upper(replace(gen_random_uuid()::text, '-', ''))),
+  archived_at timestamptz,
   consent_given_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   UNIQUE (bot_key, telegram_user_id)
 );
@@ -13,7 +14,8 @@ RETURNS text LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $
 DECLARE code text;
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('fg-manager:' || scope_key || ':' || tg::text, 0));
-  SELECT promo_code INTO code FROM public.focus_group_sales_managers
+  IF clock_timestamp() >= timestamptz '2027-01-31 00:00:00+03' THEN RETURN NULL; END IF;
+  SELECT CASE WHEN archived_at IS NULL THEN promo_code END INTO code FROM public.focus_group_sales_managers
     WHERE bot_key = scope_key AND telegram_user_id = tg;
   IF FOUND THEN RETURN code; END IF;
   INSERT INTO public.focus_group_sales_managers (bot_key, telegram_user_id)
@@ -50,6 +52,12 @@ CREATE TABLE focus_group_members (
   sales_manager_id uuid REFERENCES focus_group_sales_managers(id),
   lead_manager_id uuid REFERENCES partners_lm_temp(id),
   source_code text,
+  declined_at timestamptz,
+  enrollment_closed_at timestamptz,
+  campaign_reminder_day date,
+  campaign_reminder_attempt_at timestamptz,
+  closure_notice_attempt_at timestamptz,
+  closure_notice_sent_at timestamptz,
   joined_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   UNIQUE (bot_key, telegram_user_id),
   CHECK (
@@ -72,11 +80,11 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('fg-member:' || scope_key || ':' || tg::text, 0));
   entered_at := clock_timestamp();
   IF NOT public.fg_offer_open(entered_at) THEN RETURN NULL; END IF;
-  SELECT source_type INTO source FROM public.focus_group_members
+  SELECT CASE WHEN declined_at IS NULL THEN source_type END INTO source FROM public.focus_group_members
     WHERE bot_key = scope_key AND telegram_user_id = tg;
   IF FOUND THEN RETURN source; END IF;
   SELECT id INTO manager_id FROM public.focus_group_sales_managers
-    WHERE bot_key = scope_key AND promo_code = supplied_code AND telegram_user_id <> tg;
+    WHERE bot_key = scope_key AND archived_at IS NULL AND promo_code = supplied_code AND telegram_user_id <> tg;
   SELECT id INTO partner_id FROM public.partners_lm_temp
     WHERE bot_key = scope_key AND promo_code = supplied_code AND tg_user_id <> tg
       AND is_current AND status IN ('ACTIVE_GUEST','PENDING_APPROVAL','CONTRACTED');
@@ -152,7 +160,7 @@ BEGIN
     OR part IS NULL OR part NOT IN (1,2) OR (part = 2 AND selected_plan <> 'split')
     THEN RAISE EXCEPTION 'fg_payment_selection_invalid'; END IF;
   SELECT id INTO participant FROM public.focus_group_members
-    WHERE bot_key = scope_key AND telegram_user_id = tg FOR UPDATE;
+    WHERE bot_key = scope_key AND telegram_user_id = tg AND declined_at IS NULL FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'fg_member_required'; END IF;
   IF part = 1 THEN
     deadline := timestamptz '2026-12-26 00:00:00+03' - interval '1 microsecond';
@@ -537,3 +545,68 @@ BEGIN
 END $$;
 CREATE TRIGGER fg_sale_notice_on_capture AFTER UPDATE OF captured_at ON focus_group_payment_intents
   FOR EACH ROW EXECUTE FUNCTION fg_queue_sale_notice();
+
+--> statement-breakpoint
+CREATE FUNCTION fg_decline_offer(scope_key text, tg bigint)
+RETURNS boolean LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE member uuid;
+BEGIN
+  SELECT id INTO member FROM public.focus_group_members
+    WHERE bot_key=scope_key AND telegram_user_id=tg FOR UPDATE;
+  IF NOT FOUND OR EXISTS (SELECT 1 FROM public.focus_group_payment_intents
+    WHERE member_id=member AND captured_at IS NOT NULL) THEN RETURN false; END IF;
+  UPDATE public.focus_group_members SET declined_at=coalesce(declined_at,clock_timestamp()) WHERE id=member;
+  INSERT INTO public.expert_promo_funnel_state(user_id,status)
+    SELECT user_id,'WAITING_FOR_LAUNCH' FROM public.channel_identities
+    WHERE bot_key=scope_key AND provider='telegram' AND status='active'
+      AND external_id=tg::text AND external_chat_id=external_id
+    ON CONFLICT(user_id) DO UPDATE SET status='WAITING_FOR_LAUNCH',last_interaction_at=clock_timestamp()
+      WHERE expert_promo_funnel_state.status<>'WAITING_FOR_LAUNCH';
+  RETURN true;
+END $$;
+
+--> statement-breakpoint
+CREATE FUNCTION fg_close_enrollment(scope_key text, observed_at timestamptz)
+RETURNS integer LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE candidate record; closed integer := 0;
+BEGIN
+  IF observed_at IS NULL OR observed_at < timestamptz '2026-12-26 00:00:00+03' THEN RETURN 0; END IF;
+  FOR candidate IN SELECT m.id,m.telegram_user_id FROM public.focus_group_members m
+    WHERE m.bot_key=scope_key AND m.declined_at IS NULL AND NOT EXISTS (
+      SELECT 1 FROM public.focus_group_payment_intents p WHERE p.member_id=m.id AND p.captured_at IS NOT NULL)
+    ORDER BY m.id LIMIT 100 FOR UPDATE OF m SKIP LOCKED
+  LOOP
+    IF public.fg_decline_offer(scope_key,candidate.telegram_user_id) THEN
+      UPDATE public.focus_group_members SET enrollment_closed_at=observed_at WHERE id=candidate.id;
+      closed := closed+1;
+    END IF;
+  END LOOP;
+  RETURN closed;
+END $$;
+
+--> statement-breakpoint
+CREATE FUNCTION fg_campaign_reminders(scope_key text, observed_at timestamptz)
+RETURNS TABLE(member_id uuid, campaign_day date, second_due boolean, first_plan text)
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT m.id, d.today, due.member_id IS NOT NULL, first_payment.plan
+  FROM public.focus_group_members m
+  CROSS JOIN (SELECT (observed_at AT TIME ZONE 'Europe/Moscow')::date AS today) d
+  LEFT JOIN public.focus_group_payment_intents first_payment
+    ON first_payment.member_id=m.id AND first_payment.installment=1
+  LEFT JOIN public.focus_group_pending_installments due ON due.member_id=m.id
+  WHERE m.bot_key=scope_key AND m.declined_at IS NULL
+    AND d.today IN (date '2026-12-20',date '2026-12-23',date '2026-12-25')
+    AND m.campaign_reminder_day IS DISTINCT FROM d.today
+    AND (first_payment.captured_at IS NULL OR due.deadline>=observed_at)
+$$;
+
+--> statement-breakpoint
+CREATE FUNCTION fg_archive_sales_managers(scope_key text, observed_at timestamptz)
+RETURNS bigint LANGUAGE sql SET search_path = pg_catalog, public, pg_temp AS $$
+  WITH archived AS (
+    UPDATE public.focus_group_sales_managers SET archived_at=observed_at
+    WHERE bot_key=scope_key AND archived_at IS NULL AND isfinite(observed_at)
+      AND observed_at>=timestamptz '2027-01-31 00:00:00+03'
+    RETURNING 1
+  ) SELECT count(*) FROM archived
+$$;

@@ -7,6 +7,8 @@ import {
   deliverLmEvent,
   sendFocusGroupOnboardingInvite,
   sendFocusGroupChatInvite,
+  sendFocusGroupClosure,
+  sendFocusGroupEnrollmentReminder,
   sendFocusGroupPayoutNotice,
   sendFocusGroupPaidConfirmation,
   sendFocusGroupInstallmentReminder,
@@ -189,8 +191,70 @@ export function createLmComposition(
           await db.execute(
             sql`select fg_queue_installment_reminders(${scope.botKey},clock_timestamp())`,
           );
+          await db.execute(
+            sql`select fg_close_enrollment(${scope.botKey},clock_timestamp())`,
+          );
+          await db.execute(
+            sql`select fg_archive_sales_managers(${scope.botKey},clock_timestamp())`,
+          );
           payoutCheckAfter = Date.now() + 60_000;
         }
+        await db.transaction(async (tx) => {
+          const pending = await tx.execute<{
+            id: string;
+            chat_id: string;
+            day: 20 | 23 | 25;
+            campaign_day: string;
+            second_due: boolean;
+            first_plan: string | null;
+          }>(sql`
+            select m.id,m.telegram_user_id::text as chat_id,extract(day from r.campaign_day)::int as day,
+              r.campaign_day::text,r.second_due,r.first_plan from fg_campaign_reminders(${scope.botKey},now()) r
+            join focus_group_members m on m.id=r.member_id where
+              (m.campaign_reminder_attempt_at is null or m.campaign_reminder_attempt_at<now()-interval '3 minutes')
+            order by m.id limit 1 for update of m skip locked`);
+          const member = pending.rows[0];
+          if (!member) return;
+          await tx.execute(
+            sql`update focus_group_members set campaign_reminder_attempt_at=clock_timestamp() where id=${member.id}::uuid`,
+          );
+          try {
+            await sendFocusGroupEnrollmentReminder(
+              destination.promoToken,
+              member.chat_id,
+              member.day,
+              member.second_due,
+              globalThis.fetch,
+              member.first_plan,
+            );
+          } catch {
+            return;
+          }
+          await tx.execute(
+            sql`update focus_group_members set campaign_reminder_day=${member.campaign_day}::date where id=${member.id}::uuid`,
+          );
+        });
+        await db.transaction(async (tx) => {
+          const pending = await tx.execute<{ id: string; chat_id: string }>(sql`
+            select m.id,m.telegram_user_id::text as chat_id from focus_group_members m
+            where m.bot_key=${scope.botKey} and m.enrollment_closed_at is not null and m.closure_notice_sent_at is null
+              and (m.closure_notice_attempt_at is null or m.closure_notice_attempt_at < now()-interval '3 minutes')
+              and not exists (select 1 from focus_group_payment_intents p where p.member_id=m.id and p.captured_at is not null)
+            order by m.enrollment_closed_at,m.id limit 1 for update of m skip locked`);
+          const member = pending.rows[0];
+          if (!member) return;
+          await tx.execute(
+            sql`update focus_group_members set closure_notice_attempt_at=clock_timestamp() where id=${member.id}::uuid`,
+          );
+          try {
+            await sendFocusGroupClosure(destination.promoToken, member.chat_id);
+          } catch {
+            return;
+          }
+          await tx.execute(
+            sql`update focus_group_members set closure_notice_sent_at=clock_timestamp() where id=${member.id}::uuid`,
+          );
+        });
         await db.transaction(async (tx) => {
           const pending = await tx.execute<{
             id: string;

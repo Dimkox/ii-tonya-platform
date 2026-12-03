@@ -487,3 +487,65 @@ export async function sendFocusGroupSaleNotice(
   )
     throw new Error("fg_sale_notice_receipt_required");
 }
+
+export async function sendFocusGroupClosure(
+  token: string,
+  chatId: string,
+  send: typeof fetch = globalThis.fetch,
+) {
+  const receipt = await callBot(send, token, "sendMessage", {
+    chat_id: chatId,
+    protect_content: true,
+    text: "🔒 Специальное предложение по Фокус-группе завершено. Вы переведены в основной режим коммуникации проекта «ии-Тоня». Мы скоро откроем демо-доступ для всех резидентов. Пожалуйста, ожидайте дальнейших новостей.",
+  });
+  if (
+    !Number.isSafeInteger(receipt.message_id) ||
+    Number(receipt.message_id) <= 0
+  )
+    throw new Error("fg_closure_receipt_required");
+}
+
+export async function sendFocusGroupEnrollmentReminder(
+  token: string,
+  chatId: string,
+  day: 20 | 23 | 25,
+  secondDue: boolean,
+  send: typeof fetch = globalThis.fetch,
+  firstPlan?: string | null,
+) {
+  const opening = {
+    20: "До закрытия набора осталось 5 дней.",
+    23: "До закрытия набора осталось 2 дня.",
+    25: "Сегодня последний день набора.",
+  }[day];
+  const text = secondDue
+    ? "Первый взнос уже принят. Остаток по вашей рассрочке — 25 000 ₽. Индивидуальный срок второго взноса сохраняется."
+    : "Набор закрывается в конце 25 декабря по Москве. Год участия стоит 48 000 ₽ при оплате сразу или 50 000 ₽ двумя взносами.";
+  const buttons = secondDue
+    ? [[{ text: "Оплатить второй взнос", callback_data: "fg:pay:second" }]]
+    : [
+        ...(firstPlan === "split"
+          ? []
+          : [[{ text: "Оплатить сразу", callback_data: "fg:pay:full" }]]),
+        ...(firstPlan === "full"
+          ? []
+          : [[{ text: "Первый взнос", callback_data: "fg:pay:split" }]]),
+        [
+          {
+            text: day === 25 ? "Отказаться" : "Не интересно",
+            callback_data: "fg:decline",
+          },
+        ],
+      ];
+  const receipt = await callBot(send, token, "sendMessage", {
+    chat_id: chatId,
+    protect_content: true,
+    text: opening + " " + text,
+    reply_markup: { inline_keyboard: buttons },
+  });
+  if (
+    !Number.isSafeInteger(receipt.message_id) ||
+    Number(receipt.message_id) <= 0
+  )
+    throw new Error("fg_campaign_receipt_required");
+}

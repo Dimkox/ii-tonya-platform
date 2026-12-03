@@ -85,3 +85,17 @@ it("accepts a receipt email only in an explicit focus-group payment command", as
   expect(checkout).toHaveBeenCalledWith("split", 1, "person@example.org");
   expect(enter).not.toHaveBeenCalled();
 });
+
+it("acknowledges declining only after the waitlist transition succeeds", async () => {
+  const decline = vi.fn(async () => true);
+  const result = await focusGroupInvitation(
+    "",
+    "fg:decline",
+    vi.fn(),
+    undefined,
+    decline,
+  );
+  expect(decline).toHaveBeenCalledOnce();
+  expect(result?.text).toContain("останетесь в списке ожидания");
+  expect(result?.buttons).toEqual([]);
+});

@@ -43,3 +43,15 @@ it("shows earned commission without registering a new manager", async () => {
   expect(reply?.text).toContain("24500 ₽");
   expect(register).not.toHaveBeenCalled();
 });
+
+it("offers commission history when registration is archived", async () => {
+  const result = await salesManagerRegistration(
+    "",
+    "fg:mp:accept",
+    async () => null,
+  );
+  expect(result?.text).toContain("Регистрация завершена");
+  expect(result?.buttons).toEqual([
+    [{ text: "Мои результаты / Комиссии", callback_data: "fg:mp:stats" }],
+  ]);
+});

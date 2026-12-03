@@ -826,6 +826,11 @@
       "definition": "CREATE OR REPLACE FUNCTION public.fg_accrue_lead_manager()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nBEGIN\n  IF NEW.captured_at IS NULL OR NEW.captured_at > NEW.expires_at OR NEW.payer_user_id IS NULL\n    OR (NEW.plan='split' AND NEW.installment=1) THEN RETURN NULL; END IF;\n  INSERT INTO public.lm_commissions_log(partner_id,resident_user_id,focus_group_payment_id,confirmed_payment_at)\n    SELECT p.id,NEW.payer_user_id,NEW.id,NEW.captured_at FROM public.focus_group_members m\n    JOIN public.partners_lm_temp p ON p.id=m.lead_manager_id AND p.bot_key=m.bot_key\n      AND p.is_current AND p.status IN ('ACTIVE_GUEST','PENDING_APPROVAL','CONTRACTED')\n    JOIN public.lm_attributions a ON a.partner_id=p.id AND a.tg_user_id=m.telegram_user_id AND a.bot_key=m.bot_key\n      AND a.resident_user_id=NEW.payer_user_id\n    WHERE m.id=NEW.member_id AND m.source_type='LEAD_MANAGER'\n      AND (NEW.plan='full' OR EXISTS (\n        SELECT 1 FROM public.focus_group_payment_intents first_payment\n        WHERE first_payment.member_id=m.id AND first_payment.installment=1 AND first_payment.plan='split'\n          AND first_payment.payer_user_id=NEW.payer_user_id AND first_payment.captured_at<=first_payment.expires_at\n          AND public.fg_payment_retains_value(first_payment.id,first_payment.amount_minor)\n      ))\n    ON CONFLICT (resident_user_id) DO NOTHING;\n  RETURN NULL;\nEND $function$\n"
     },
     {
+      "name": "fg_archive_sales_managers",
+      "arguments": "scope_key text, observed_at timestamp with time zone",
+      "definition": "CREATE OR REPLACE FUNCTION public.fg_archive_sales_managers(scope_key text, observed_at timestamp with time zone)\n RETURNS bigint\n LANGUAGE sql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\n  WITH archived AS (\n    UPDATE public.focus_group_sales_managers SET archived_at=observed_at\n    WHERE bot_key=scope_key AND archived_at IS NULL AND isfinite(observed_at)\n      AND observed_at>=timestamptz '2027-01-31 00:00:00+03'\n    RETURNING 1\n  ) SELECT count(*) FROM archived\n$function$\n"
+    },
+    {
       "name": "fg_bind_checkout_payer",
       "arguments": "intent_id uuid, scope_key text, tg bigint",
       "definition": "CREATE OR REPLACE FUNCTION public.fg_bind_checkout_payer(intent_id uuid, scope_key text, tg bigint)\n RETURNS uuid\n LANGUAGE sql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\n  UPDATE public.focus_group_payment_intents p SET payer_user_id = u.id\n  FROM public.focus_group_members m\n  JOIN public.channel_identities c ON c.bot_key = m.bot_key AND c.provider = 'telegram'\n    AND c.external_id = m.telegram_user_id::text AND c.external_chat_id = c.external_id\n    AND c.status = 'active'\n  JOIN public.users u ON u.id = c.user_id AND u.active\n  WHERE p.id = intent_id AND p.member_id = m.id AND m.bot_key = scope_key\n    AND m.telegram_user_id = tg AND (p.payer_user_id IS NULL OR p.payer_user_id = u.id)\n  RETURNING p.payer_user_id\n$function$\n"
@@ -836,14 +841,29 @@
       "definition": "CREATE OR REPLACE FUNCTION public.fg_bind_provider_payment(intent_id uuid, payment_id text, expected_attempt integer)\n RETURNS void\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nBEGIN\n  IF payment_id IS NULL OR payment_id !~ '^[A-Za-z0-9_-]{1,64}$' THEN\n    RAISE EXCEPTION 'fg_provider_id_invalid';\n  END IF;\n  UPDATE public.focus_group_payment_intents SET provider_payment_id = payment_id\n    WHERE id = intent_id AND attempt=expected_attempt AND (provider_payment_id IS NULL OR provider_payment_id = payment_id);\n  IF NOT FOUND THEN RAISE EXCEPTION 'fg_provider_binding_conflict'; END IF;\nEND $function$\n"
     },
     {
+      "name": "fg_campaign_reminders",
+      "arguments": "scope_key text, observed_at timestamp with time zone",
+      "definition": "CREATE OR REPLACE FUNCTION public.fg_campaign_reminders(scope_key text, observed_at timestamp with time zone)\n RETURNS TABLE(member_id uuid, campaign_day date, second_due boolean, first_plan text)\n LANGUAGE sql\n STABLE\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\n  SELECT m.id, d.today, due.member_id IS NOT NULL, first_payment.plan\n  FROM public.focus_group_members m\n  CROSS JOIN (SELECT (observed_at AT TIME ZONE 'Europe/Moscow')::date AS today) d\n  LEFT JOIN public.focus_group_payment_intents first_payment\n    ON first_payment.member_id=m.id AND first_payment.installment=1\n  LEFT JOIN public.focus_group_pending_installments due ON due.member_id=m.id\n  WHERE m.bot_key=scope_key AND m.declined_at IS NULL\n    AND d.today IN (date '2026-12-20',date '2026-12-23',date '2026-12-25')\n    AND m.campaign_reminder_day IS DISTINCT FROM d.today\n    AND (first_payment.captured_at IS NULL OR due.deadline>=observed_at)\n$function$\n"
+    },
+    {
+      "name": "fg_close_enrollment",
+      "arguments": "scope_key text, observed_at timestamp with time zone",
+      "definition": "CREATE OR REPLACE FUNCTION public.fg_close_enrollment(scope_key text, observed_at timestamp with time zone)\n RETURNS integer\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nDECLARE candidate record; closed integer := 0;\nBEGIN\n  IF observed_at IS NULL OR observed_at < timestamptz '2026-12-26 00:00:00+03' THEN RETURN 0; END IF;\n  FOR candidate IN SELECT m.id,m.telegram_user_id FROM public.focus_group_members m\n    WHERE m.bot_key=scope_key AND m.declined_at IS NULL AND NOT EXISTS (\n      SELECT 1 FROM public.focus_group_payment_intents p WHERE p.member_id=m.id AND p.captured_at IS NOT NULL)\n    ORDER BY m.id LIMIT 100 FOR UPDATE OF m SKIP LOCKED\n  LOOP\n    IF public.fg_decline_offer(scope_key,candidate.telegram_user_id) THEN\n      UPDATE public.focus_group_members SET enrollment_closed_at=observed_at WHERE id=candidate.id;\n      closed := closed+1;\n    END IF;\n  END LOOP;\n  RETURN closed;\nEND $function$\n"
+    },
+    {
       "name": "fg_decide_payout",
       "arguments": "scope_key text, batch uuid, action_name text, actor bigint, explanation text",
       "definition": "CREATE OR REPLACE FUNCTION public.fg_decide_payout(scope_key text, batch uuid, action_name text, actor bigint, explanation text)\n RETURNS boolean\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nDECLARE current_state text;\nBEGIN\n  IF actor IS NULL OR actor <= 0 OR action_name IS NULL OR action_name NOT IN ('defer','paid') THEN RETURN false; END IF;\n  IF action_name='defer' AND (explanation IS NULL OR length(trim(explanation)) NOT BETWEEN 1 AND 500) THEN RETURN false; END IF;\n  IF action_name='paid' AND explanation IS NOT NULL THEN RETURN false; END IF;\n  SELECT b.state INTO current_state FROM public.focus_group_payout_batches b\n    JOIN public.focus_group_sales_managers m ON m.id=b.sales_manager_id\n    WHERE b.id=batch AND m.bot_key=scope_key FOR UPDATE OF b;\n  IF NOT FOUND OR current_state='PAID_TO_MANAGER'\n    OR (action_name='defer' AND current_state <> 'READY_FOR_PAYOUT') THEN RETURN false; END IF;\n  INSERT INTO public.focus_group_payout_decisions(batch_id,action,actor_tg,reason)\n    VALUES(batch,action_name,actor,trim(explanation));\n  UPDATE public.focus_group_payout_batches\n    SET state=CASE action_name WHEN 'paid' THEN 'PAID_TO_MANAGER' ELSE 'DEFERRED' END WHERE id=batch;\n  RETURN true;\nEND $function$\n"
     },
     {
+      "name": "fg_decline_offer",
+      "arguments": "scope_key text, tg bigint",
+      "definition": "CREATE OR REPLACE FUNCTION public.fg_decline_offer(scope_key text, tg bigint)\n RETURNS boolean\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nDECLARE member uuid;\nBEGIN\n  SELECT id INTO member FROM public.focus_group_members\n    WHERE bot_key=scope_key AND telegram_user_id=tg FOR UPDATE;\n  IF NOT FOUND OR EXISTS (SELECT 1 FROM public.focus_group_payment_intents\n    WHERE member_id=member AND captured_at IS NOT NULL) THEN RETURN false; END IF;\n  UPDATE public.focus_group_members SET declined_at=coalesce(declined_at,clock_timestamp()) WHERE id=member;\n  INSERT INTO public.expert_promo_funnel_state(user_id,status)\n    SELECT user_id,'WAITING_FOR_LAUNCH' FROM public.channel_identities\n    WHERE bot_key=scope_key AND provider='telegram' AND status='active'\n      AND external_id=tg::text AND external_chat_id=external_id\n    ON CONFLICT(user_id) DO UPDATE SET status='WAITING_FOR_LAUNCH',last_interaction_at=clock_timestamp()\n      WHERE expert_promo_funnel_state.status<>'WAITING_FOR_LAUNCH';\n  RETURN true;\nEND $function$\n"
+    },
+    {
       "name": "fg_enter_offer",
       "arguments": "scope_key text, tg bigint, supplied_code text",
-      "definition": "CREATE OR REPLACE FUNCTION public.fg_enter_offer(scope_key text, tg bigint, supplied_code text)\n RETURNS text\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nDECLARE\n  manager_id uuid;\n  partner_id uuid;\n  delivered timestamptz;\n  source text;\n  entered_at timestamptz;\n  owner_code text := supplied_code;\nBEGIN\n  PERFORM pg_advisory_xact_lock(hashtextextended('fg-member:' || scope_key || ':' || tg::text, 0));\n  entered_at := clock_timestamp();\n  IF NOT public.fg_offer_open(entered_at) THEN RETURN NULL; END IF;\n  SELECT source_type INTO source FROM public.focus_group_members\n    WHERE bot_key = scope_key AND telegram_user_id = tg;\n  IF FOUND THEN RETURN source; END IF;\n  SELECT id INTO manager_id FROM public.focus_group_sales_managers\n    WHERE bot_key = scope_key AND promo_code = supplied_code AND telegram_user_id <> tg;\n  SELECT id INTO partner_id FROM public.partners_lm_temp\n    WHERE bot_key = scope_key AND promo_code = supplied_code AND tg_user_id <> tg\n      AND is_current AND status IN ('ACTIVE_GUEST','PENDING_APPROVAL','CONTRACTED');\n  SELECT g.delivered_at INTO delivered FROM public.channel_identities c\n    JOIN public.expert_promo_guide_work g ON g.user_id = c.user_id AND g.status = 'delivered'\n    WHERE c.bot_key = scope_key AND c.provider = 'telegram' AND c.status = 'active'\n      AND c.external_id = tg::text AND c.external_chat_id = c.external_id;\n  source := public.fg_offer_source(entered_at, manager_id, partner_id, delivered);\n  IF source = 'LEAD_MANAGER' THEN\n    -- The regular LM ingress owns first-touch and pre-existing registration rules.\n    PERFORM public.lm_attribute(tg, supplied_code, scope_key);\n    SELECT p.id,p.promo_code INTO partner_id,owner_code FROM public.lm_attributions a\n      JOIN public.partners_lm_temp p ON p.id=a.partner_id AND p.is_current\n      WHERE a.tg_user_id=tg AND a.bot_key=scope_key AND p.bot_key=scope_key\n        AND p.status IN ('ACTIVE_GUEST','PENDING_APPROVAL','CONTRACTED');\n    IF NOT FOUND THEN source := public.fg_offer_source(entered_at,NULL,NULL,delivered); END IF;\n  END IF;\n  IF source IS NULL THEN RETURN NULL; END IF;\n  INSERT INTO public.focus_group_members\n    (bot_key, telegram_user_id, source_type, sales_manager_id, lead_manager_id, source_code, joined_at)\n    VALUES (scope_key, tg, source, manager_id, partner_id,\n            CASE WHEN source <> 'SELF_SERVICE' THEN owner_code END, entered_at);\n  RETURN source;\nEND $function$\n"
+      "definition": "CREATE OR REPLACE FUNCTION public.fg_enter_offer(scope_key text, tg bigint, supplied_code text)\n RETURNS text\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nDECLARE\n  manager_id uuid;\n  partner_id uuid;\n  delivered timestamptz;\n  source text;\n  entered_at timestamptz;\n  owner_code text := supplied_code;\nBEGIN\n  PERFORM pg_advisory_xact_lock(hashtextextended('fg-member:' || scope_key || ':' || tg::text, 0));\n  entered_at := clock_timestamp();\n  IF NOT public.fg_offer_open(entered_at) THEN RETURN NULL; END IF;\n  SELECT CASE WHEN declined_at IS NULL THEN source_type END INTO source FROM public.focus_group_members\n    WHERE bot_key = scope_key AND telegram_user_id = tg;\n  IF FOUND THEN RETURN source; END IF;\n  SELECT id INTO manager_id FROM public.focus_group_sales_managers\n    WHERE bot_key = scope_key AND archived_at IS NULL AND promo_code = supplied_code AND telegram_user_id <> tg;\n  SELECT id INTO partner_id FROM public.partners_lm_temp\n    WHERE bot_key = scope_key AND promo_code = supplied_code AND tg_user_id <> tg\n      AND is_current AND status IN ('ACTIVE_GUEST','PENDING_APPROVAL','CONTRACTED');\n  SELECT g.delivered_at INTO delivered FROM public.channel_identities c\n    JOIN public.expert_promo_guide_work g ON g.user_id = c.user_id AND g.status = 'delivered'\n    WHERE c.bot_key = scope_key AND c.provider = 'telegram' AND c.status = 'active'\n      AND c.external_id = tg::text AND c.external_chat_id = c.external_id;\n  source := public.fg_offer_source(entered_at, manager_id, partner_id, delivered);\n  IF source = 'LEAD_MANAGER' THEN\n    -- The regular LM ingress owns first-touch and pre-existing registration rules.\n    PERFORM public.lm_attribute(tg, supplied_code, scope_key);\n    SELECT p.id,p.promo_code INTO partner_id,owner_code FROM public.lm_attributions a\n      JOIN public.partners_lm_temp p ON p.id=a.partner_id AND p.is_current\n      WHERE a.tg_user_id=tg AND a.bot_key=scope_key AND p.bot_key=scope_key\n        AND p.status IN ('ACTIVE_GUEST','PENDING_APPROVAL','CONTRACTED');\n    IF NOT FOUND THEN source := public.fg_offer_source(entered_at,NULL,NULL,delivered); END IF;\n  END IF;\n  IF source IS NULL THEN RETURN NULL; END IF;\n  INSERT INTO public.focus_group_members\n    (bot_key, telegram_user_id, source_type, sales_manager_id, lead_manager_id, source_code, joined_at)\n    VALUES (scope_key, tg, source, manager_id, partner_id,\n            CASE WHEN source <> 'SELF_SERVICE' THEN owner_code END, entered_at);\n  RETURN source;\nEND $function$\n"
     },
     {
       "name": "fg_has_interview_access",
@@ -898,7 +918,7 @@
     {
       "name": "fg_register_sales_manager",
       "arguments": "scope_key text, tg bigint",
-      "definition": "CREATE OR REPLACE FUNCTION public.fg_register_sales_manager(scope_key text, tg bigint)\n RETURNS text\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nDECLARE code text;\nBEGIN\n  PERFORM pg_advisory_xact_lock(hashtextextended('fg-manager:' || scope_key || ':' || tg::text, 0));\n  SELECT promo_code INTO code FROM public.focus_group_sales_managers\n    WHERE bot_key = scope_key AND telegram_user_id = tg;\n  IF FOUND THEN RETURN code; END IF;\n  INSERT INTO public.focus_group_sales_managers (bot_key, telegram_user_id)\n    VALUES (scope_key, tg) RETURNING promo_code INTO code;\n  RETURN code;\nEND $function$\n"
+      "definition": "CREATE OR REPLACE FUNCTION public.fg_register_sales_manager(scope_key text, tg bigint)\n RETURNS text\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nDECLARE code text;\nBEGIN\n  PERFORM pg_advisory_xact_lock(hashtextextended('fg-manager:' || scope_key || ':' || tg::text, 0));\n  IF clock_timestamp() >= timestamptz '2027-01-31 00:00:00+03' THEN RETURN NULL; END IF;\n  SELECT CASE WHEN archived_at IS NULL THEN promo_code END INTO code FROM public.focus_group_sales_managers\n    WHERE bot_key = scope_key AND telegram_user_id = tg;\n  IF FOUND THEN RETURN code; END IF;\n  INSERT INTO public.focus_group_sales_managers (bot_key, telegram_user_id)\n    VALUES (scope_key, tg) RETURNING promo_code INTO code;\n  RETURN code;\nEND $function$\n"
     },
     {
       "name": "fg_reminder_stage",
@@ -913,7 +933,7 @@
     {
       "name": "fg_reserve_payment",
       "arguments": "scope_key text, tg bigint, selected_plan text, part smallint",
-      "definition": "CREATE OR REPLACE FUNCTION public.fg_reserve_payment(scope_key text, tg bigint, selected_plan text, part smallint)\n RETURNS focus_group_payment_intents\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nDECLARE\n  participant uuid;\n  prior public.focus_group_payment_intents%ROWTYPE;\n  intent public.focus_group_payment_intents%ROWTYPE;\n  deadline timestamptz;\nBEGIN\n  IF selected_plan IS NULL OR selected_plan NOT IN ('full','split')\n    OR part IS NULL OR part NOT IN (1,2) OR (part = 2 AND selected_plan <> 'split')\n    THEN RAISE EXCEPTION 'fg_payment_selection_invalid'; END IF;\n  SELECT id INTO participant FROM public.focus_group_members\n    WHERE bot_key = scope_key AND telegram_user_id = tg FOR UPDATE;\n  IF NOT FOUND THEN RAISE EXCEPTION 'fg_member_required'; END IF;\n  IF part = 1 THEN\n    deadline := timestamptz '2026-12-26 00:00:00+03' - interval '1 microsecond';\n  ELSE\n    SELECT * INTO prior FROM public.focus_group_payment_intents\n      WHERE member_id = participant AND installment = 1 AND plan = 'split' AND captured_at <= expires_at\n        AND public.fg_payment_retains_value(id,amount_minor);\n    IF NOT FOUND THEN RAISE EXCEPTION 'fg_first_installment_required'; END IF;\n    deadline := public.fg_second_deadline(prior.captured_at);\n  END IF;\n  IF clock_timestamp() > deadline THEN RAISE EXCEPTION 'fg_payment_window_closed'; END IF;\n  SELECT * INTO intent FROM public.focus_group_payment_intents\n    WHERE member_id = participant AND installment = part;\n  IF FOUND THEN\n    IF intent.plan <> selected_plan THEN RAISE EXCEPTION 'fg_payment_plan_conflict'; END IF;\n    RETURN intent;\n  END IF;\n  INSERT INTO public.focus_group_payment_intents(member_id,installment,plan,amount_minor,expires_at)\n    VALUES (participant,part,selected_plan,CASE selected_plan WHEN 'full' THEN 4800000 ELSE 2500000 END,deadline)\n    RETURNING * INTO intent;\n  RETURN intent;\nEND $function$\n"
+      "definition": "CREATE OR REPLACE FUNCTION public.fg_reserve_payment(scope_key text, tg bigint, selected_plan text, part smallint)\n RETURNS focus_group_payment_intents\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nDECLARE\n  participant uuid;\n  prior public.focus_group_payment_intents%ROWTYPE;\n  intent public.focus_group_payment_intents%ROWTYPE;\n  deadline timestamptz;\nBEGIN\n  IF selected_plan IS NULL OR selected_plan NOT IN ('full','split')\n    OR part IS NULL OR part NOT IN (1,2) OR (part = 2 AND selected_plan <> 'split')\n    THEN RAISE EXCEPTION 'fg_payment_selection_invalid'; END IF;\n  SELECT id INTO participant FROM public.focus_group_members\n    WHERE bot_key = scope_key AND telegram_user_id = tg AND declined_at IS NULL FOR UPDATE;\n  IF NOT FOUND THEN RAISE EXCEPTION 'fg_member_required'; END IF;\n  IF part = 1 THEN\n    deadline := timestamptz '2026-12-26 00:00:00+03' - interval '1 microsecond';\n  ELSE\n    SELECT * INTO prior FROM public.focus_group_payment_intents\n      WHERE member_id = participant AND installment = 1 AND plan = 'split' AND captured_at <= expires_at\n        AND public.fg_payment_retains_value(id,amount_minor);\n    IF NOT FOUND THEN RAISE EXCEPTION 'fg_first_installment_required'; END IF;\n    deadline := public.fg_second_deadline(prior.captured_at);\n  END IF;\n  IF clock_timestamp() > deadline THEN RAISE EXCEPTION 'fg_payment_window_closed'; END IF;\n  SELECT * INTO intent FROM public.focus_group_payment_intents\n    WHERE member_id = participant AND installment = part;\n  IF FOUND THEN\n    IF intent.plan <> selected_plan THEN RAISE EXCEPTION 'fg_payment_plan_conflict'; END IF;\n    RETURN intent;\n  END IF;\n  INSERT INTO public.focus_group_payment_intents(member_id,installment,plan,amount_minor,expires_at)\n    VALUES (participant,part,selected_plan,CASE selected_plan WHEN 'full' THEN 4800000 ELSE 2500000 END,deadline)\n    RETURNING * INTO intent;\n  RETURN intent;\nEND $function$\n"
     },
     {
       "name": "fg_run_daily_payouts",
@@ -41986,6 +42006,13 @@
     },
     {
       "schema": "public",
+      "name": "fg_archive_sales_managers",
+      "arguments": "scope_key text, observed_at timestamp with time zone",
+      "security_definer": false,
+      "public_execute": true
+    },
+    {
+      "schema": "public",
       "name": "fg_bind_checkout_payer",
       "arguments": "intent_id uuid, scope_key text, tg bigint",
       "security_definer": false,
@@ -42000,10 +42027,31 @@
     },
     {
       "schema": "public",
+      "name": "fg_campaign_reminders",
+      "arguments": "scope_key text, observed_at timestamp with time zone",
+      "security_definer": false,
+      "public_execute": true
+    },
+    {
+      "schema": "public",
+      "name": "fg_close_enrollment",
+      "arguments": "scope_key text, observed_at timestamp with time zone",
+      "security_definer": false,
+      "public_execute": true
+    },
+    {
+      "schema": "public",
       "name": "fg_decide_payout",
       "arguments": "scope_key text, batch uuid, action_name text, actor bigint, explanation text",
       "security_definer": false,
       "public_execute": false
+    },
+    {
+      "schema": "public",
+      "name": "fg_decline_offer",
+      "arguments": "scope_key text, tg bigint",
+      "security_definer": false,
+      "public_execute": true
     },
     {
       "schema": "public",

@@ -5,7 +5,7 @@ type Message = Extract<LmResult, { kind: "message" }>;
 export async function salesManagerRegistration(
   text: string,
   callback: string | undefined,
-  registerConsentingManager: () => Promise<string>,
+  registerConsentingManager: () => Promise<string | null>,
   readResults?: () => Promise<{ orders: number; rubles: string } | undefined>,
 ): Promise<Message | null> {
   if (callback === "fg:mp:stats" && readResults) {
@@ -23,6 +23,14 @@ export async function salesManagerRegistration(
   }
   if (callback === "fg:mp:accept") {
     const code = await registerConsentingManager();
+    if (!code)
+      return {
+        kind: "message",
+        text: "Регистрация завершена. Менеджеры могут посмотреть результаты продаж в разделе комиссий.",
+        buttons: [
+          [{ text: "Мои результаты / Комиссии", callback_data: "fg:mp:stats" }],
+        ],
+      };
     return {
       kind: "message",
       text: `Ваш рабочий промокод: ${code}. Передайте его экспертам фокус-группы. Перед началом работы подпишите договор с менеджером проекта и укажите в нём этот код.`,

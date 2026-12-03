@@ -103,6 +103,7 @@ export const expertApplicantTelegramRoutes: FastifyPluginAsync<{
             (c.focusGroup !== undefined &&
               (/^fg:mp:(accept|decline|stats)$/u.test(callback.data) ||
                 callback.data === "fg:profile:start" ||
+                callback.data === "fg:decline" ||
                 /^fg:pay:(full|split|second)$/u.test(callback.data))) ||
             (c.separatedSalesEnabled === true &&
               callback.data === "st:current") ||

@@ -1,5 +1,5 @@
 {
-  "id": "93774ee8-59c2-47b3-b111-326654ea2b29",
+  "id": "5ba5002a-57c1-4084-9a2c-16259afc229c",
   "prevId": "c2ba4171-8dd6-4e9e-a7f8-6d688a7c916a",
   "version": "7",
   "dialect": "postgresql",
@@ -36024,6 +36024,12 @@
           "notNull": true,
           "default": "('MP_FG_'::text || upper(replace((gen_random_uuid())::text, '-'::text, ''::text)))"
         },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "consent_given_at": {
           "name": "consent_given_at",
           "type": "timestamp with time zone",
@@ -36109,6 +36115,42 @@
         "source_code": {
           "name": "source_code",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "declined_at": {
+          "name": "declined_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "enrollment_closed_at": {
+          "name": "enrollment_closed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "campaign_reminder_day": {
+          "name": "campaign_reminder_day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "campaign_reminder_attempt_at": {
+          "name": "campaign_reminder_attempt_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "closure_notice_attempt_at": {
+          "name": "closure_notice_attempt_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "closure_notice_sent_at": {
+          "name": "closure_notice_sent_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },

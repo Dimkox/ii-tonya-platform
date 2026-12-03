@@ -6,6 +6,7 @@ import {
   sendFocusGroupPayoutNotice,
   sendFocusGroupPaidConfirmation,
   sendFocusGroupSaleNotice,
+  sendFocusGroupEnrollmentReminder,
 } from "./lm-notifications.js";
 
 const destination = {
@@ -328,5 +329,30 @@ it.each(["22.12.2026 10:00", null])(
     } else {
       expect(body.text).not.toContain("25 000 ₽");
     }
+  },
+);
+
+it.each([
+  [20, false, "5 дней", "fg:pay:full"],
+  [23, true, "2 дня", "fg:pay:second"],
+  [25, false, "последний день", "fg:pay:full"],
+] as const)(
+  "sends the December %i campaign reminder for the applicable payment",
+  async (day, split, phrase, action) => {
+    const send = vi.fn(
+      async (_url: string | URL | Request, _options?: RequestInit) =>
+        Response.json({ ok: true, result: { message_id: 7 } }),
+    );
+    await sendFocusGroupEnrollmentReminder(
+      destination.promoToken,
+      "99",
+      day,
+      split,
+      send,
+    );
+    const body = JSON.parse(String(send.mock.calls[0]![1]?.body));
+    expect(body.text).toContain(phrase);
+    expect(body.reply_markup.inline_keyboard[0][0].callback_data).toBe(action);
+    expect(body.text).toContain(split ? "25 000 ₽" : "48 000 ₽");
   },
 );

@@ -30,6 +30,7 @@ export const focusGroupSalesManagers = pgTable(
         sql`'MP_FG_' || upper(replace(gen_random_uuid()::text, '-', ''))`,
       )
       .notNull(),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
     consentGivenAt: timestamp("consent_given_at", { withTimezone: true })
       .default(sql`clock_timestamp()`)
       .notNull(),
@@ -62,6 +63,20 @@ export const focusGroupMembers = pgTable(
     salesManagerId: uuid("sales_manager_id"),
     leadManagerId: uuid("lead_manager_id"),
     sourceCode: text("source_code"),
+    campaignReminderDay: date("campaign_reminder_day"),
+    campaignReminderAttemptAt: timestamp("campaign_reminder_attempt_at", {
+      withTimezone: true,
+    }),
+    enrollmentClosedAt: timestamp("enrollment_closed_at", {
+      withTimezone: true,
+    }),
+    closureNoticeAttemptAt: timestamp("closure_notice_attempt_at", {
+      withTimezone: true,
+    }),
+    closureNoticeSentAt: timestamp("closure_notice_sent_at", {
+      withTimezone: true,
+    }),
+    declinedAt: timestamp("declined_at", { withTimezone: true }),
     joinedAt: timestamp("joined_at", { withTimezone: true })
       .default(sql`clock_timestamp()`)
       .notNull(),
