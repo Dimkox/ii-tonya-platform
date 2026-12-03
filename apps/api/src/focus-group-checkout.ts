@@ -13,7 +13,10 @@ import type { FocusGroupCheckout } from "./focus-group-invitation.js";
 import type { LmInput } from "./lm-promo-dialog.js";
 
 const selectionMessages = new Map([
-  ["fg_payment_window_closed", "Срок оплаты фокус-группы истёк."],
+  [
+    "fg_payment_window_closed",
+    "Срок оплаты фокус-группы истёк.",
+  ],
   [
     "fg_first_installment_required",
     "Второй взнос будет доступен после подтверждения первого взноса.",
@@ -22,7 +25,10 @@ const selectionMessages = new Map([
     "fg_payment_plan_conflict",
     "У вас уже есть заказ. Откройте ранее выбранный способ оплаты.",
   ],
-  ["fg_member_required", "Сначала откройте приглашение в фокус-группу."],
+  [
+    "fg_member_required",
+    "Сначала откройте приглашение в фокус-группу.",
+  ],
 ]);
 
 export function focusGroupCheckoutForBot(
@@ -33,10 +39,10 @@ export function focusGroupCheckoutForBot(
     mode: YooKassaMode;
     returnUrl: string;
     item: Omit<YooKassaReceiptInput["item"], "description">;
-    contacts: YooKassaReceiptContactPort;
+    contacts?: YooKassaReceiptContactPort;
   },
 ): (input: LmInput) => FocusGroupCheckout {
-  return (input) => async (plan, installment) => {
+  return (input) => async (plan, installment, receiptEmail) => {
     const intent = await db
       .transaction(async (tx) => {
         const row = (
@@ -78,11 +84,13 @@ export function focusGroupCheckoutForBot(
         text: "Для оплаты нужен зарегистрированный аккаунт в промоботе.",
         buttons: [],
       };
-    const contact = await config.contacts.receiptContactForOrder(intent.id);
+    const contact = receiptEmail
+      ? { email: receiptEmail, phone: undefined }
+      : await config.contacts?.receiptContactForOrder(intent.id);
     if (!contact || (!contact.email && !contact.phone))
       return {
         kind: "message",
-        text: "Для оплаты нужен подтверждённый контакт для кассового чека.",
+        text: `Укажите почту для кассового чека. Отправьте команду ниже в этом личном чате, заменив адрес на свой. Мы передадим его ЮKassa для отправки чека.\n\n/fg_receipt ${installment === 2 ? "second" : plan} name@example.ru`,
         buttons: [],
       };
     const checkout = await createFocusGroupCheckout(
@@ -118,7 +126,9 @@ export function focusGroupCheckoutForBot(
       ? {
           kind: "message",
           text: "Оплатите участие на странице ЮKassa.",
-          buttons: [[{ text: "Перейти к оплате", url: checkout.url }]],
+          buttons: [
+            [{ text: "Перейти к оплате", url: checkout.url }],
+          ],
         }
       : {
           kind: "message",

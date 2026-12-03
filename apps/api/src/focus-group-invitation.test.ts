@@ -59,3 +59,29 @@ it("offers only configured checkout and maps buttons to fixed installment choice
     (await focusGroupInvitation("/start", undefined, enter))?.buttons,
   ).toEqual([]);
 });
+
+it("accepts a receipt email only in an explicit focus-group payment command", async () => {
+  const checkout = vi.fn(async () => ({
+    kind: "message" as const,
+    text: "Оплата",
+    buttons: [],
+  }));
+  const enter = vi.fn();
+  expect(
+    await focusGroupInvitation(
+      "person@example.org",
+      undefined,
+      enter,
+      checkout,
+    ),
+  ).toBeNull();
+  const result = await focusGroupInvitation(
+    "/fg_receipt split person@example.org",
+    undefined,
+    enter,
+    checkout,
+  );
+  expect(result?.text).toBe("Оплата");
+  expect(checkout).toHaveBeenCalledWith("split", 1, "person@example.org");
+  expect(enter).not.toHaveBeenCalled();
+});
