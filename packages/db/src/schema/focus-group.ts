@@ -124,6 +124,7 @@ export const focusGroupPaymentIntents = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     payerUserId: uuid("payer_user_id"),
     providerPaymentId: text("provider_payment_id"),
+    attemptKey: uuid("attempt_key"),
     attempt: integer("attempt").notNull().default(1),
     capturedAt: timestamp("captured_at", { withTimezone: true }),
   },
@@ -157,6 +158,7 @@ export const focusGroupPaymentIntents = pgTable(
       "focus_group_payment_intents_check1",
       sql`((plan = 'full'::text) AND (installment = 1) AND (amount_minor = 4800000)) OR ((plan = 'split'::text) AND (amount_minor = 2500000))`,
     ),
+    check("fg_attempt_key_check", sql`(attempt=1) = (attempt_key IS NULL)`),
     check("focus_group_payment_intents_attempt_check", sql`attempt > 0`),
     check(
       "focus_group_payment_intents_currency_check",

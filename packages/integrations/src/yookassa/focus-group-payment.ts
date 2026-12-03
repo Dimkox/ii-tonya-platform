@@ -37,7 +37,7 @@ export async function createFocusGroupCheckout(
     id: string;
     paymentId: string | null;
     amountMinor: bigint;
-    attempt?: number;
+    attemptKey?: string | null;
   },
   terms: { receipt: YooKassaReceiptInput; returnUrl: string } | null,
   bind: (paymentId: string) => Promise<void>,
@@ -49,10 +49,7 @@ export async function createFocusGroupCheckout(
     if (!terms) throw new Error("fg_checkout_receipt_required");
     return client.createPayment({
       amountMinor: intent.amountMinor,
-      idempotencyKey:
-        !intent.attempt || intent.attempt === 1
-          ? intent.id
-          : `${intent.id}-${intent.attempt}`,
+      idempotencyKey: intent.attemptKey ?? intent.id,
       description: terms.receipt.item.description,
       returnUrl: terms.returnUrl,
       metadata: { purpose: "focus_group", operation_id: intent.id },

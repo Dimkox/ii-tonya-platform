@@ -122,6 +122,8 @@ CREATE TABLE focus_group_payment_intents (
   payer_user_id uuid REFERENCES users(id),
   provider_payment_id text UNIQUE,
   attempt integer NOT NULL DEFAULT 1 CHECK (attempt > 0),
+  attempt_key uuid,
+  CONSTRAINT fg_attempt_key_check CHECK ((attempt=1) = (attempt_key IS NULL)),
   captured_at timestamptz CHECK (isfinite(captured_at)),
   UNIQUE (member_id, installment),
   CHECK (captured_at IS NULL OR provider_payment_id IS NOT NULL),
@@ -299,6 +301,7 @@ BEGIN
   IF captured IS NULL OR NOT isfinite(captured) OR captured > clock_timestamp() THEN
     RAISE EXCEPTION 'fg_capture_time_invalid';
   END IF;
+  PERFORM 1 FROM public.focus_group_members WHERE id=(SELECT member_id FROM public.focus_group_payment_intents WHERE id=intent_id) FOR UPDATE;
   UPDATE public.focus_group_payment_intents SET captured_at = captured
     WHERE id = intent_id AND provider_payment_id = payment_id
       AND amount_minor = observed_minor AND currency = observed_currency
@@ -533,12 +536,22 @@ CREATE TABLE focus_group_sale_notices (
   last_attempt_at timestamptz,
   delivered_at timestamptz
 );
+CREATE FUNCTION fg_sale_notice_eligible(payment uuid)
+RETURNS boolean LANGUAGE sql STABLE STRICT SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM public.focus_group_payment_intents p
+    WHERE p.id=payment AND p.captured_at<=p.expires_at AND public.fg_payment_retains_value(p.id,p.amount_minor)
+      AND (p.installment=1 OR EXISTS (SELECT 1 FROM public.focus_group_payment_intents first_payment
+        WHERE first_payment.member_id=p.member_id AND first_payment.installment=1 AND first_payment.plan='split'
+          AND first_payment.captured_at<=first_payment.expires_at
+          AND public.fg_payment_retains_value(first_payment.id,first_payment.amount_minor))))
+$$;
+--> statement-breakpoint
 CREATE FUNCTION fg_queue_sale_notice() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   INSERT INTO public.focus_group_sale_notices(intent_id)
     SELECT NEW.id FROM public.focus_group_members m WHERE m.id=NEW.member_id
-      AND NEW.captured_at <= NEW.expires_at AND (m.source_type='MANAGER'
+      AND public.fg_sale_notice_eligible(NEW.id) AND (m.source_type='MANAGER'
         OR (m.source_type='SELF_SERVICE' AND (NEW.plan='full' OR NEW.installment=2)))
     ON CONFLICT DO NOTHING;
   RETURN NULL;

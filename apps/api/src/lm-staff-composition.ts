@@ -270,12 +270,16 @@ export function createLmComposition(
             join focus_group_payment_intents p on p.id=n.intent_id
             join focus_group_members m on m.id=p.member_id
             left join focus_group_sales_managers sm on sm.id=m.sales_manager_id
-            where m.bot_key=${scope.botKey} and n.delivered_at is null
+            where m.bot_key=${scope.botKey} and n.delivered_at is null and fg_sale_notice_eligible(p.id)
               and (n.last_attempt_at is null or n.last_attempt_at < now() - interval '3 minutes')
-            order by p.captured_at,n.intent_id limit 1 for update of n skip locked
+            order by p.captured_at,n.intent_id limit 1 for update of n,m skip locked
           `);
           const notice = pending.rows[0];
           if (!notice) return;
+          const eligible = await tx.execute(
+            sql`select 1 where fg_sale_notice_eligible(${notice.id}::uuid)`,
+          );
+          if (!eligible.rows.length) return;
           const chat =
             notice.kind === "organic"
               ? validated.destination.chatId

@@ -290,6 +290,7 @@ const HAND_SQL_FUNCTIONS = [
   "fg_request_onboarding",
   "fg_reserve_payment",
   "fg_run_daily_payouts",
+  "fg_sale_notice_eligible",
   "fg_second_deadline",
   "hashtags_synonyms_valid",
   "lm_accrue",

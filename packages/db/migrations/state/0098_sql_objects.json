@@ -903,12 +903,12 @@
     {
       "name": "fg_queue_sale_notice",
       "arguments": "",
-      "definition": "CREATE OR REPLACE FUNCTION public.fg_queue_sale_notice()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nBEGIN\n  INSERT INTO public.focus_group_sale_notices(intent_id)\n    SELECT NEW.id FROM public.focus_group_members m WHERE m.id=NEW.member_id\n      AND NEW.captured_at <= NEW.expires_at AND (m.source_type='MANAGER'\n        OR (m.source_type='SELF_SERVICE' AND (NEW.plan='full' OR NEW.installment=2)))\n    ON CONFLICT DO NOTHING;\n  RETURN NULL;\nEND $function$\n"
+      "definition": "CREATE OR REPLACE FUNCTION public.fg_queue_sale_notice()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nBEGIN\n  INSERT INTO public.focus_group_sale_notices(intent_id)\n    SELECT NEW.id FROM public.focus_group_members m WHERE m.id=NEW.member_id\n      AND public.fg_sale_notice_eligible(NEW.id) AND (m.source_type='MANAGER'\n        OR (m.source_type='SELF_SERVICE' AND (NEW.plan='full' OR NEW.installment=2)))\n    ON CONFLICT DO NOTHING;\n  RETURN NULL;\nEND $function$\n"
     },
     {
       "name": "fg_record_provider_capture",
       "arguments": "intent_id uuid, payment_id text, observed_minor bigint, observed_currency text, captured timestamp with time zone",
-      "definition": "CREATE OR REPLACE FUNCTION public.fg_record_provider_capture(intent_id uuid, payment_id text, observed_minor bigint, observed_currency text, captured timestamp with time zone)\n RETURNS void\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nBEGIN\n  IF captured IS NULL OR NOT isfinite(captured) OR captured > clock_timestamp() THEN\n    RAISE EXCEPTION 'fg_capture_time_invalid';\n  END IF;\n  UPDATE public.focus_group_payment_intents SET captured_at = captured\n    WHERE id = intent_id AND provider_payment_id = payment_id\n      AND amount_minor = observed_minor AND currency = observed_currency\n      AND (captured_at IS NULL OR captured_at = captured);\n  IF NOT FOUND THEN RAISE EXCEPTION 'fg_capture_mismatch'; END IF;\n  INSERT INTO public.focus_group_chat_invites(member_id)\n    SELECT member_id FROM public.focus_group_payment_intents\n    WHERE id = intent_id AND installment = 1 AND captured_at <= expires_at\n    ON CONFLICT (member_id) DO NOTHING;\nEND $function$\n"
+      "definition": "CREATE OR REPLACE FUNCTION public.fg_record_provider_capture(intent_id uuid, payment_id text, observed_minor bigint, observed_currency text, captured timestamp with time zone)\n RETURNS void\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nBEGIN\n  IF captured IS NULL OR NOT isfinite(captured) OR captured > clock_timestamp() THEN\n    RAISE EXCEPTION 'fg_capture_time_invalid';\n  END IF;\n  PERFORM 1 FROM public.focus_group_members WHERE id=(SELECT member_id FROM public.focus_group_payment_intents WHERE id=intent_id) FOR UPDATE;\n  UPDATE public.focus_group_payment_intents SET captured_at = captured\n    WHERE id = intent_id AND provider_payment_id = payment_id\n      AND amount_minor = observed_minor AND currency = observed_currency\n      AND (captured_at IS NULL OR captured_at = captured);\n  IF NOT FOUND THEN RAISE EXCEPTION 'fg_capture_mismatch'; END IF;\n  INSERT INTO public.focus_group_chat_invites(member_id)\n    SELECT member_id FROM public.focus_group_payment_intents\n    WHERE id = intent_id AND installment = 1 AND captured_at <= expires_at\n    ON CONFLICT (member_id) DO NOTHING;\nEND $function$\n"
     },
     {
       "name": "fg_record_provider_refund",
@@ -939,6 +939,11 @@
       "name": "fg_run_daily_payouts",
       "arguments": "scope_key text",
       "definition": "CREATE OR REPLACE FUNCTION public.fg_run_daily_payouts(scope_key text)\n RETURNS integer\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\nDECLARE manager uuid; prepared integer := 0;\nBEGIN\n  INSERT INTO public.focus_group_payout_runs(bot_key,business_date)\n    VALUES(scope_key,(clock_timestamp() AT TIME ZONE 'Europe/Moscow')::date)\n    ON CONFLICT DO NOTHING;\n  IF NOT FOUND THEN RETURN 0; END IF;\n  FOR manager IN\n    SELECT c.sales_manager_id FROM public.focus_group_sales_commissions c\n    JOIN public.focus_group_sales_managers m ON m.id=c.sales_manager_id\n    WHERE m.bot_key=scope_key AND NOT EXISTS (\n      SELECT 1 FROM public.focus_group_payout_items i WHERE i.member_id=c.member_id\n    ) AND NOT EXISTS (\n      SELECT 1 FROM public.focus_group_payout_batches b WHERE b.sales_manager_id=m.id AND b.state <> 'PAID_TO_MANAGER'\n    )\n    GROUP BY c.sales_manager_id HAVING count(*) >= 5 ORDER BY c.sales_manager_id\n  LOOP\n    IF public.fg_prepare_manager_payout(manager) IS NOT NULL THEN prepared := prepared + 1; END IF;\n  END LOOP;\n  RETURN prepared;\nEND $function$\n"
+    },
+    {
+      "name": "fg_sale_notice_eligible",
+      "arguments": "payment uuid",
+      "definition": "CREATE OR REPLACE FUNCTION public.fg_sale_notice_eligible(payment uuid)\n RETURNS boolean\n LANGUAGE sql\n STABLE STRICT\n SET search_path TO 'pg_catalog', 'public', 'pg_temp'\nAS $function$\n  SELECT EXISTS (SELECT 1 FROM public.focus_group_payment_intents p\n    WHERE p.id=payment AND p.captured_at<=p.expires_at AND public.fg_payment_retains_value(p.id,p.amount_minor)\n      AND (p.installment=1 OR EXISTS (SELECT 1 FROM public.focus_group_payment_intents first_payment\n        WHERE first_payment.member_id=p.member_id AND first_payment.installment=1 AND first_payment.plan='split'\n          AND first_payment.captured_at<=first_payment.expires_at\n          AND public.fg_payment_retains_value(first_payment.id,first_payment.amount_minor))))\n$function$\n"
     },
     {
       "name": "fg_second_deadline",
@@ -21120,6 +21125,18 @@
       "columns_from": null,
       "columns_to": null,
       "expression": "requested_by > 0"
+    },
+    {
+      "table_name": "focus_group_payment_intents",
+      "name": "fg_attempt_key_check",
+      "kind": "c",
+      "definition": "CHECK ((attempt = 1) = (attempt_key IS NULL))",
+      "validated": true,
+      "deferrable": false,
+      "initially_deferred": false,
+      "columns_from": null,
+      "columns_to": null,
+      "expression": "(attempt = 1) = (attempt_key IS NULL)"
     },
     {
       "table_name": "focus_group_payment_intents",
@@ -42164,6 +42181,13 @@
       "arguments": "scope_key text",
       "security_definer": false,
       "public_execute": false
+    },
+    {
+      "schema": "public",
+      "name": "fg_sale_notice_eligible",
+      "arguments": "payment uuid",
+      "security_definer": false,
+      "public_execute": true
     },
     {
       "schema": "public",

@@ -1,5 +1,5 @@
 {
-  "id": "5ba5002a-57c1-4084-9a2c-16259afc229c",
+  "id": "f42fed08-32b8-41b5-825e-3f1a76d0da26",
   "prevId": "c2ba4171-8dd6-4e9e-a7f8-6d688a7c916a",
   "version": "7",
   "dialect": "postgresql",
@@ -36288,6 +36288,12 @@
           "notNull": true,
           "default": 1
         },
+        "attempt_key": {
+          "name": "attempt_key",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "captured_at": {
           "name": "captured_at",
           "type": "timestamp with time zone",
@@ -36345,6 +36351,10 @@
         }
       },
       "checkConstraints": {
+        "fg_attempt_key_check": {
+          "name": "fg_attempt_key_check",
+          "value": "(attempt = 1) = (attempt_key IS NULL)"
+        },
         "focus_group_payment_intents_attempt_check": {
           "name": "focus_group_payment_intents_attempt_check",
           "value": "attempt > 0"

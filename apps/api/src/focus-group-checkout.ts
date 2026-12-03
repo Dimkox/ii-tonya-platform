@@ -44,9 +44,10 @@ export function focusGroupCheckoutForBot(
             id: string;
             amount_minor: string;
             attempt: number;
+            attempt_key: string | null;
             provider_payment_id: string | null;
           }>(
-            sql`select id, amount_minor::text, provider_payment_id, attempt from fg_reserve_payment(
+            sql`select id, amount_minor::text, provider_payment_id, attempt, attempt_key from fg_reserve_payment(
           ${scopeKey}, ${input.telegramUserId}::bigint, ${plan}, ${installment}::smallint)`,
           )
         ).rows[0];
@@ -97,7 +98,7 @@ export function focusGroupCheckoutForBot(
       {
         id: intent.id,
         paymentId: intent.provider_payment_id,
-        attempt: intent.attempt,
+        attemptKey: intent.attempt_key,
         amountMinor: BigInt(intent.amount_minor),
       },
       contact
@@ -124,7 +125,7 @@ export function focusGroupCheckoutForBot(
       },
     );
     if (checkout.canceled) {
-      await db.execute(sql`update focus_group_payment_intents set attempt=attempt+1, provider_payment_id=null
+      await db.execute(sql`update focus_group_payment_intents set attempt=attempt+1, attempt_key=gen_random_uuid(), provider_payment_id=null
         where id=${intent.id}::uuid and attempt=${intent.attempt} and provider_payment_id=${checkout.paymentId} and captured_at is null`);
       const action = installment === 2 ? "second" : plan;
       return {

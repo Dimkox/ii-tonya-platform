@@ -1,3 +1,4 @@
+import { createYooKassaClient, type YooKassaTransport } from "./client.js";
 import { expect, it, vi } from "vitest";
 import {
   createFocusGroupCheckout,
@@ -90,14 +91,18 @@ it("creates checkout with the reserved key and fiscal receipt, then reads the sa
   expect(
     await createFocusGroupCheckout(client, "test", intent, terms, bind),
   ).toEqual(first);
-  const replacement = { ...intent, paymentId: null, attempt: 2 };
+  const replacement = {
+    ...intent,
+    paymentId: null,
+    attemptKey: "b5cab70e-c30f-4baf-9da0-e8f633c475f8",
+  };
   await Promise.all([
     createFocusGroupCheckout(client, "test", replacement, terms, bind),
     createFocusGroupCheckout(client, "test", replacement, terms, bind),
   ]);
   expect(client.createPayment.mock.calls.slice(1)).toEqual([
-    [expect.objectContaining({ idempotencyKey: "local-2" })],
-    [expect.objectContaining({ idempotencyKey: "local-2" })],
+    [expect.objectContaining({ idempotencyKey: replacement.attemptKey })],
+    [expect.objectContaining({ idempotencyKey: replacement.attemptKey })],
   ]);
   expect(client.createPayment).toHaveBeenCalledTimes(3);
   expect(client.getPayment).toHaveBeenCalledWith(intent.paymentId);
@@ -121,4 +126,59 @@ it("reports a verified cancellation so checkout can advance its durable attempt"
   );
   expect(result).toMatchObject({ paymentId: "provider", canceled: true });
   expect(client.createPayment).not.toHaveBeenCalled();
+});
+
+it("passes a stable replacement key through the production YooKassa serializer", async () => {
+  const operation = "d5cab70e-c30f-4baf-9da0-e8f633c475f8";
+  const transport = vi.fn<YooKassaTransport>(async (_url, init) => {
+    const req = JSON.parse(String(init.body));
+    return Response.json({
+      id: "provider",
+      status: "pending",
+      paid: false,
+      amount: req.amount,
+      metadata: req.metadata,
+      test: true,
+      refundable: false,
+      created_at: "2026-12-01T10:00:00Z",
+      confirmation: {
+        type: "redirect",
+        confirmation_url: "https://yoomoney.ru/checkout/example",
+      },
+    });
+  });
+  const client = createYooKassaClient(
+    { mode: "test", shopId: "12345", secretKey: "test-secret-not-live" },
+    transport,
+  );
+  for (const attemptKey of [
+    null,
+    "b5cab70e-c30f-4baf-9da0-e8f633c475f8",
+    "b5cab70e-c30f-4baf-9da0-e8f633c475f8",
+    "b5cab70e-c30f-4baf-9da0-e8f633c475f9",
+  ])
+    await createFocusGroupCheckout(
+      client,
+      "test",
+      { id: operation, paymentId: null, amountMinor: 2500000n, attemptKey },
+      {
+        returnUrl: "https://ii-tonya.ru/",
+        receipt: {
+          customer: { email: "fixture@example.invalid" },
+          item: {
+            description: "Фокус-группа",
+            vatCode: 1,
+            paymentMode: "full_payment",
+            paymentSubject: "service",
+          },
+        },
+      },
+      vi.fn(),
+    );
+  const keys = transport.mock.calls.map(([, init]) =>
+    new Headers(init.headers).get("Idempotence-Key"),
+  );
+  expect(keys[0]).toBe(operation);
+  expect(keys[1]).toBe(keys[2]);
+  expect(new Set(keys).size).toBe(3);
 });
