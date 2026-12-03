@@ -68,6 +68,8 @@ async function initialize(): Promise<void> {
   if (legalRoute !== undefined) {
     const { renderLegalPage } = await import("./legal-view.js");
     root.innerHTML = renderLegalPage(legalRoute);
+    const section = document.getElementById(window.location.hash.slice(1));
+    if (section && root.contains(section)) section.scrollIntoView({ behavior: "instant" });
     document.title =
       legalRoute === "oferta"
         ? "Договор-оферта — ии-Тоня"
