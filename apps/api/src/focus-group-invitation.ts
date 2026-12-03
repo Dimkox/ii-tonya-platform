@@ -70,6 +70,12 @@ export async function focusGroupInvitation(
         ? [
             [
               {
+                text: "Условия участия",
+                url: "https://ii-tonya.ru/oferta#focus-group-appendix",
+              },
+            ],
+            [
+              {
                 text: "Оплатить сразу · 48 000 ₽",
                 callback_data: "fg:pay:full",
               },

@@ -41,10 +41,18 @@ it("offers only configured checkout and maps buttons to fixed installment choice
     enter,
     checkout,
   );
-  expect(offer?.buttons.flat().map((b) => b.callback_data)).toEqual([
-    "fg:pay:full",
-    "fg:pay:split",
+  expect(offer?.buttons[0]).toEqual([
+    {
+      text: "Условия участия",
+      url: "https://ii-tonya.ru/oferta#focus-group-appendix",
+    },
   ]);
+  expect(
+    offer?.buttons
+      .slice(1)
+      .flat()
+      .map((b) => b.callback_data),
+  ).toEqual(["fg:pay:full", "fg:pay:split"]);
   for (const action of ["full", "split", "second"])
     await focusGroupInvitation("", "fg:pay:" + action, enter, checkout);
   expect(checkout.mock.calls).toEqual([
