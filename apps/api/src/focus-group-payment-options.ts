@@ -13,10 +13,11 @@ export function createFocusGroupPaymentOptions(
   const shop = config.yookassa;
   if (
     !config.expertApplicant?.focusGroupEnabled ||
+    !config.expertApplicant.focusGroupCheckoutEnabled ||
     !config.features.yookassa ||
     !shop ||
     config.yookassaGateway ||
-    (config.paymentsPilot && config.paymentsPilot.checkoutEnabled !== false)
+    config.paymentsPilot
   )
     return undefined;
   const secretKey = env.YOOKASSA_SECRET_KEY;
@@ -52,9 +53,8 @@ export function createDirectShopServerOptions(
   db: DrizzleDb,
   env: NodeJS.ProcessEnv = process.env,
 ) {
-  const pilot = createPaymentsPilotServerOptions(config, db, { env });
-  const focusGroup = createFocusGroupPaymentOptions(config, db, env);
-  if (!focusGroup) return pilot;
-  if (!pilot) return focusGroup;
-  return { ...pilot, focusGroupCheckout: focusGroup.focusGroupCheckout };
+  return (
+    createPaymentsPilotServerOptions(config, db, { env }) ??
+    createFocusGroupPaymentOptions(config, db, env)
+  );
 }

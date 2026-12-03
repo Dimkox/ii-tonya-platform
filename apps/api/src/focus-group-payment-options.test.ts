@@ -7,7 +7,10 @@ import {
 it("assembles direct-shop checkout and its webhook only for an enabled focus group", () => {
   const config = {
     features: { yookassa: true },
-    expertApplicant: { focusGroupEnabled: true },
+    expertApplicant: {
+      focusGroupEnabled: true,
+      focusGroupCheckoutEnabled: true,
+    },
     yookassa: {
       mode: "test",
       shopId: "12345",
@@ -32,7 +35,10 @@ it("assembles direct-shop checkout and its webhook only for an enabled focus gro
 it("retains the pilot webhook when the saved pilot checkout is disabled", () => {
   const config = {
     features: { yookassa: true },
-    expertApplicant: { focusGroupEnabled: true },
+    expertApplicant: {
+      focusGroupEnabled: true,
+      focusGroupCheckoutEnabled: true,
+    },
     paymentsPilot: {
       checkoutEnabled: false,
       principalId: "00000000-0000-4000-8000-000000000001",
@@ -53,8 +59,8 @@ it("retains the pilot webhook when the saved pilot checkout is disabled", () => 
     createDirectShopServerOptions(cfg as never, {} as never, {
       YOOKASSA_SECRET_KEY: "fixture-secret-key",
     });
+  expect(make(config)).not.toHaveProperty("focusGroupCheckout");
   expect(make(config)).toMatchObject({
-    focusGroupCheckout: { mode: "live" },
     yookassaWebhook: { pilot: { handle: expect.any(Function) } },
   });
   expect(

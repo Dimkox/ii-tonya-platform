@@ -9,6 +9,7 @@ export interface ExpertApplicantConfig {
   waitlistPrivacyUrl?: string;
   waitlistLmEnabled?: boolean;
   focusGroupEnabled?: boolean;
+  focusGroupCheckoutEnabled?: boolean;
   waitlistLmContractUrl?: string;
   guideFileId?: string;
   giftBannerFileId?: string;
@@ -70,6 +71,12 @@ export function readExpertApplicantConfig(
   const focusGroupEnabled = source.FOCUS_GROUP_ENABLED ?? "false";
   if (!["true", "false"].includes(focusGroupEnabled))
     throw new Error("focus_group_configuration_invalid");
+  const focusGroupCheckout = source.FOCUS_GROUP_CHECKOUT_ENABLED ?? "false";
+  if (
+    !["true", "false"].includes(focusGroupCheckout) ||
+    (focusGroupCheckout === "true" && focusGroupEnabled !== "true")
+  )
+    throw new Error("focus_group_checkout_configuration_invalid");
   const lmEnabled = source.WAITLIST_LM_ENABLED ?? "false";
   if (!["true", "false"].includes(lmEnabled))
     throw new Error("waitlist_lm_configuration_invalid");
@@ -96,6 +103,9 @@ export function readExpertApplicantConfig(
       ? { waitlistV4Enabled: true }
       : {}),
     ...(lmEnabled === "true" ? { waitlistLmEnabled: true } : {}),
+    ...(focusGroupCheckout === "true"
+      ? { focusGroupCheckoutEnabled: true }
+      : {}),
     ...(focusGroupEnabled === "true" ? { focusGroupEnabled: true } : {}),
     ...(lmEnabled === "true" && contractUrl
       ? { waitlistLmContractUrl: contractUrl }
