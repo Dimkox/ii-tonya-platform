@@ -31,7 +31,6 @@ class GatewayIpcTests(unittest.TestCase):
             erase=self.deleted.append,
             dispatch=lambda token: self.sent.append(token) or "started",
             allowed_pids={os.getpid()},
-            callback_timeout=0.1,
         )
         self.thread = threading.Thread(target=self.server.serve, daemon=True)
         self.thread.start()
@@ -252,6 +251,7 @@ with socket.socket(socket.AF_UNIX) as conn:
             reopened.close()
 
     def test_hung_callback_does_not_block_other_connections(self):
+        self.server.callback_timeout = 0.1
         blocked = threading.Event()
         self.server.erase = lambda _: blocked.wait(2)
         try:

@@ -144,6 +144,10 @@ export const SANDBOX_PAYMENT_ALLOWED_RELATIONS = new Set([
 ]);
 
 export const EXPERT_RESIDENCY_ALLOWED_MIGRATION_PATHS = new Set([
+  "packages/db/migrations/0097_lead_manager_commission_hold.sql",
+  "packages/db/migrations/meta/0097_snapshot.json",
+  "packages/db/migrations/state/0097_manifest.json",
+  "packages/db/migrations/state/0097_sql_objects.json",
   "packages/db/migrations/0096_lead_manager_card_destination.sql",
   "packages/db/migrations/meta/0096_snapshot.json",
   "packages/db/migrations/state/0096_manifest.json",
@@ -1122,7 +1126,7 @@ const approvedAutomationArtifactHashes = new Map([
   ],
   [
     "scripts/experimental/yookassa_gateway/test_ipc.py",
-    "a1a29c13fa4c8f29c5cdc8b2e71f64149838cdb061031f07581ac7c7f57b3acf",
+    "50200ad313d9f379862594c597a92fdbd0b69f97778e76604cc00b284cd098a9",
   ],
   [
     "scripts/experimental/yookassa_gateway/test_launcher.py",
@@ -1551,6 +1555,22 @@ const approvedDependencySpecifiers = new Map([
   ["zod", "^4.6.6"],
 ]);
 const approvedMigrationHashes = new Map([
+  [
+    "packages/db/migrations/0097_lead_manager_commission_hold.sql",
+    "4bbe2e274b5a648d92aa2e97a869a1224ea5f73088e4c5670283c305d40d93a5",
+  ],
+  [
+    "packages/db/migrations/meta/0097_snapshot.json",
+    "a7725388548453e869355c2c6b5449790b1aa5d0978444187849faee5765098d",
+  ],
+  [
+    "packages/db/migrations/state/0097_manifest.json",
+    "198eeaf0e07b95ee185067eafb4050cc4b4311ee0e896cf0791ec642607775cb",
+  ],
+  [
+    "packages/db/migrations/state/0097_sql_objects.json",
+    "0f8aee2eaf892701358a8166a2c317971cf6cc687cbd89bce233485427722a62",
+  ],
   [
     "packages/db/migrations/0096_lead_manager_card_destination.sql",
     "83ac9c93ca179e4bd4bfb83f870f64edf8c8ea8e4d26aa375273ff5b8d5408ae",
@@ -2271,7 +2291,7 @@ const approvedMigrationHashes = new Map([
     "2b5870f64ef8a125e474b8bb404340b570b8c4e7291d964a3d2113e0958b1c42",
   ],
 
-  // Reviewed SQL0042–0050 and reconstructed metadata; no bytes changed.
+  // Reviewed SQL0042вЂ“0050 and reconstructed metadata; no bytes changed.
   [
     "packages/db/migrations/0042_client_paid_orders.sql",
     "adc94b568ddee0b8e29244e5f602f1781b02aba70dfca3bc8048d9882e250d94",
@@ -2654,7 +2674,7 @@ const approvedMigrationHashes = new Map([
   ],
   [
     "packages/db/migrations/meta/_journal.json",
-    "2acd7b02a5a9c5bb437f4a41a503d39f3753f16c5e2b212f1c7ebddb0ac03950",
+    "0dc3de364b715c500e3eae93e4356777af5fa868ba1f4cd98cc84c742287c72f",
   ],
   [
     "packages/db/migrations/meta/0000_snapshot.json",
@@ -2766,7 +2786,7 @@ const approvedMigrationHashes = new Map([
   ],
   [
     "packages/db/migrations/meta/_journal.json",
-    "054f91146fd97f96276b3cb65b6bfb45420c7764b3c7ed788312ea0c46123a04",
+    "0dc3de364b715c500e3eae93e4356777af5fa868ba1f4cd98cc84c742287c72f",
   ],
   [
     "packages/db/migrations/0091_expert_service_offer.sql",
@@ -2804,6 +2824,8 @@ const approvedDatabaseRelations = new Set([
   "lm_promo_dialogs",
   "lm_promo_updates",
   "lm_verified_commission_sources",
+  "lm_commission_positions",
+  "lm_provider_refund_times",
   // Exact correction inventory; docs/spec/residency-offer-corrections-guard-registration.md.
   "expert_application_material_jobs",
   "expert_application_promo_confirmations",
@@ -4001,6 +4023,8 @@ export function isApprovedLargeScopeArtifact(
   read: () => string,
 ): boolean {
   const approvedSizes = new Map<string, number>([
+    ["packages/db/migrations/meta/0097_snapshot.json", 1250755],
+    ["packages/db/migrations/state/0097_sql_objects.json", 1973517],
     ["packages/db/migrations/meta/0096_snapshot.json", 1243926],
     ["packages/db/migrations/state/0096_sql_objects.json", 1961854],
     ["packages/db/migrations/meta/0095_snapshot.json", 1241475],

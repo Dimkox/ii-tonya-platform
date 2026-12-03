@@ -280,9 +280,11 @@ const HAND_SQL_FUNCTIONS = [
   "lm_partner_role_changed",
   "lm_profile",
   "lm_reconcile_commissions",
+  "lm_record_commission_refund",
   "lm_registration_added",
   "lm_request_payout",
   "lm_settlement_processed",
+  "lm_store_refund_time",
   "lm_submit_contract",
   "lm_sync_role",
   "lm_upload_scan",
@@ -570,6 +572,11 @@ const HAND_SQL_TRIGGERS = [
   "lm_identity_added",
   "lm_notify_commission",
   "lm_partner_role_changed",
+  "lm_refund_on_accrual",
+  "lm_refund_on_deferred",
+  "lm_refund_on_residency",
+  "lm_refund_on_verified_time",
+  "lm_refund_on_wave",
   "lm_registration_added",
   "lm_settlement_processed",
   "lm_wave_settlement_processed",
@@ -688,6 +695,7 @@ const HAND_SQL_VIEWS = [
   "early_bird_deferred_onboarded",
   "early_bird_effective_coverages",
   "hashtags_taxonomy",
+  "lm_commission_positions",
   "lm_verified_commission_sources",
   "package_balances",
   "resident_sales_application",
@@ -757,7 +765,7 @@ describe("migration history integrity", () => {
         .filter((entry) => existsSync(snapshotPath(entry.idx)))
         .map((entry) => entry.idx),
     );
-    expect(newest).toBe(96);
+    expect(newest).toBe(97);
     expect(newest).toBeLessThanOrEqual(
       Math.max(...journal.entries.map((entry) => entry.idx)),
     );
@@ -896,8 +904,8 @@ describe("migration history integrity", () => {
       { tables: declared.size, onlyDeclared, onlyMigrated },
       "every pgTable must be created by a migration and every migrated table must be declared",
     ).toEqual({ tables: migrated.size, onlyDeclared: [], onlyMigrated: [] });
-    // Includes the nine partner programme tables introduced in migration 0093.
-    expect(declared.size).toBe(292);
+    // Migration 0097 adds the independently verified refund timestamps.
+    expect(declared.size).toBe(293);
   });
 });
 
@@ -1024,4 +1032,34 @@ it("binds the accrual notification trigger and its unique outbox key to migratio
   expect(read("state/0094_sql_objects.json").triggers).toContainEqual(
     expect.objectContaining({ name: "lm_notify_commission" }),
   );
+});
+
+it("binds the commission hold and provider clock to the full 0097 replay", () => {
+  const read = (path: string) =>
+    JSON.parse(readFileSync(`${MIGRATIONS}/${path}`, "utf8"));
+  const sha = (path: string) =>
+    createHash("sha256")
+      .update(readFileSync(`${MIGRATIONS}/${path}`))
+      .digest("hex");
+  const manifest = read("state/0097_manifest.json");
+  const snapshot = read("meta/0097_snapshot.json");
+  expect(manifest.migrations.slice(0, -1)).toEqual(
+    read("state/0096_manifest.json").migrations,
+  );
+  expect(manifest.migrations.at(-1)).toEqual({
+    idx: 97,
+    tag: "0097_lead_manager_commission_hold",
+    sha256: sha("0097_lead_manager_commission_hold.sql"),
+  });
+  expect(manifest.snapshotSha256).toBe(sha("meta/0097_snapshot.json"));
+  expect(manifest.sqlObjectsSha256).toBe(sha("state/0097_sql_objects.json"));
+  expect(snapshot.prevId).toBe(read("meta/0096_snapshot.json").id);
+  expect(
+    snapshot.tables["public.lm_commissions_log"].uniqueConstraints
+      .lm_commissions_log_resident_user_id_key.columns,
+  ).toEqual(["resident_user_id"]);
+  expect(
+    snapshot.tables["public.lm_provider_refund_times"].columns
+      .provider_refund_id.primaryKey,
+  ).toBe(true);
 });

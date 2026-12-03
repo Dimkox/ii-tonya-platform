@@ -119,7 +119,7 @@ it("binds card admission, reservation, bank reveal and erasure to signed princip
     async function credit() {
       const resident = await cluster.createUser();
       await db.execute(
-        sql`insert into lm_commissions_log(partner_id,resident_user_id,wave_intent_id) select id,${resident}::uuid,gen_random_uuid() from partners_lm_temp where tg_user_id=${tg}`,
+        sql`insert into lm_commissions_log(partner_id,resident_user_id,wave_intent_id,date_created) select id,${resident}::uuid,gen_random_uuid(),clock_timestamp()-interval '31 days' from partners_lm_temp where tg_user_id=${tg}`,
       );
     }
     for (let i = 0; i < 10; i++) await credit();

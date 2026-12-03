@@ -47,6 +47,7 @@ export type VerifiedDeferredRefund = Readonly<
     providerCreatedAt: string;
     status: "pending" | "succeeded" | "canceled";
     evidenceDigest: string;
+    serializedEvidence: string;
     readonly [brand]: true;
   }
 >;
@@ -123,10 +124,12 @@ export class YooKassaDeferredRefundVerifier {
       refundAmountMinor: value.toString(),
       providerCreatedAt: refund.createdAt,
     };
+    const serializedEvidence = JSON.stringify(stable);
     const proof = Object.freeze({
       ...stable,
       status: refund.status,
-      evidenceDigest: `sha256:${createHash("sha256").update(JSON.stringify(stable)).digest("hex")}`,
+      serializedEvidence,
+      evidenceDigest: `sha256:${createHash("sha256").update(serializedEvidence).digest("hex")}`,
     }) as VerifiedDeferredRefund;
     proofs.set(proof, this);
     return proof;

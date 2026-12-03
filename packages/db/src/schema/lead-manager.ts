@@ -271,6 +271,13 @@ export const lmCommissionsLog = pgTable(
     currency: text("currency").notNull().default("RUB"),
     paymentStatus: text("payment_status").notNull().default("ACCRUED"),
     payoutBatchId: uuid("payout_batch_id"),
+    confirmedPaymentAt: timestamp("confirmed_payment_at", {
+      withTimezone: true,
+    }),
+    refundedAt: timestamp("refunded_at", { withTimezone: true }),
+    refundTimingUnderReview: boolean("refund_timing_under_review")
+      .notNull()
+      .default(false),
     dateCreated: timestamp("date_created", { withTimezone: true })
       .notNull()
       .default(sql`clock_timestamp()`),
@@ -319,6 +326,28 @@ export const lmCommissionsLog = pgTable(
       t.deferredInvoiceId,
     ),
     index("lm_commissions_partner").on(t.partnerId, t.paymentStatus),
+  ],
+);
+
+export const lmProviderRefundTimes = pgTable(
+  "lm_provider_refund_times",
+  {
+    providerRefundId: text("provider_refund_id").primaryKey(),
+    sourceId: uuid("source_id").notNull(),
+    sourceKind: text("source_kind").notNull(),
+    providerCreatedAt: timestamp("provider_created_at", {
+      withTimezone: true,
+    }).notNull(),
+  },
+  () => [
+    check(
+      "lm_provider_refund_times_source_kind_check",
+      sql`source_kind = ANY (ARRAY['wave'::text, 'deferred'::text])`,
+    ),
+    check(
+      "lm_provider_refund_times_provider_created_at_check",
+      sql`isfinite(provider_created_at)`,
+    ),
   ],
 );
 

@@ -126,6 +126,13 @@ describe("B1 schema/migration parity", () => {
         tag: "0096_lead_manager_card_destination",
         breakpoints: true,
       },
+      {
+        idx: 97,
+        version: "7",
+        when: 1793152800028,
+        tag: "0097_lead_manager_commission_hold",
+        breakpoints: true,
+      },
     ]);
   });
   it("mirrors every B3 policy numeric and derived-cost bound in Drizzle", () => {

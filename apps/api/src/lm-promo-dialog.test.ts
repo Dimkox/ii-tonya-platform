@@ -193,6 +193,22 @@ it("requires contract and threshold for ordinary payouts and explicit confirmati
   );
   expect(d).toEqual({ step: "idle", attempts: 0, draft: {} });
 });
+it("explains the hold before taking details for a final payout", async () => {
+  const { a, send } = session({
+    ...guest,
+    status: "CONTRACTED",
+    balance: 11000,
+    available: 9000,
+    pending: 2000,
+  });
+  const reply = await send("/stop");
+  expect(reply).toMatchObject({
+    text: expect.stringMatching(/2\s000[^]*30 дней/u),
+  });
+  await send("", "lm:terminate");
+  expect(a.previousAccount).not.toHaveBeenCalled();
+  expect(a.payout).not.toHaveBeenCalled();
+});
 it("keeps the guest menu available and asks for no personal data without a template", async () => {
   const { d, a } = session();
   const result = await lmDialog(

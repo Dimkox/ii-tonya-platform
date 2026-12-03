@@ -66,7 +66,7 @@ it("reconciles an already verified late fact before final payout and erases iden
   // test exercises provider facts; this one supplies a verified but unposted fact
   // in the same shape emitted by the canonical evidence view.
   await db.execute(
-    sql`create table lm_test_late_sources(payment_id uuid,resident uuid,source_kind text)`,
+    sql`create table lm_test_late_sources(payment_id uuid,resident uuid,source_kind text,paid_at timestamptz)`,
   );
   await db.execute(
     sql`alter view lm_verified_commission_sources rename to lm_original_sources`,
@@ -74,7 +74,7 @@ it("reconciles an already verified late fact before final payout and erases iden
   await db.execute(sql`create view lm_verified_commission_sources as
     select * from lm_original_sources union all select * from lm_test_late_sources`);
   await db.execute(
-    sql`insert into lm_test_late_sources values(gen_random_uuid(),${resident}::uuid,'wave')`,
+    sql`insert into lm_test_late_sources values(gen_random_uuid(),${resident}::uuid,'wave',clock_timestamp()-interval '31 days')`,
   );
   await db.execute(
     sql`insert into lm_promo_dialogs(bot_id,tg_user_id,step,draft) values('901',${tg},'test',${JSON.stringify(fields)}::jsonb)`,
