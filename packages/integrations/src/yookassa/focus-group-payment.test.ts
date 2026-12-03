@@ -90,6 +90,35 @@ it("creates checkout with the reserved key and fiscal receipt, then reads the sa
   expect(
     await createFocusGroupCheckout(client, "test", intent, terms, bind),
   ).toEqual(first);
-  expect(client.createPayment).toHaveBeenCalledTimes(1);
+  const replacement = { ...intent, paymentId: null, attempt: 2 };
+  await Promise.all([
+    createFocusGroupCheckout(client, "test", replacement, terms, bind),
+    createFocusGroupCheckout(client, "test", replacement, terms, bind),
+  ]);
+  expect(client.createPayment.mock.calls.slice(1)).toEqual([
+    [expect.objectContaining({ idempotencyKey: "local-2" })],
+    [expect.objectContaining({ idempotencyKey: "local-2" })],
+  ]);
+  expect(client.createPayment).toHaveBeenCalledTimes(3);
   expect(client.getPayment).toHaveBeenCalledWith(intent.paymentId);
+});
+
+it("reports a verified cancellation so checkout can advance its durable attempt", async () => {
+  const client = {
+    getPayment: vi.fn(async () => ({
+      ...payment,
+      status: "canceled" as const,
+      paid: false,
+    })),
+    createPayment: vi.fn(),
+  };
+  const result = await createFocusGroupCheckout(
+    client,
+    "test",
+    intent,
+    {} as never,
+    vi.fn(),
+  );
+  expect(result).toMatchObject({ paymentId: "provider", canceled: true });
+  expect(client.createPayment).not.toHaveBeenCalled();
 });

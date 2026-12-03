@@ -1,5 +1,5 @@
 {
-  "id": "a5cbce07-58d6-46f2-85e6-44c7911eee2e",
+  "id": "93774ee8-59c2-47b3-b111-326654ea2b29",
   "prevId": "c2ba4171-8dd6-4e9e-a7f8-6d688a7c916a",
   "version": "7",
   "dialect": "postgresql",
@@ -36239,6 +36239,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "attempt": {
+          "name": "attempt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
         "captured_at": {
           "name": "captured_at",
           "type": "timestamp with time zone",
@@ -36296,6 +36303,10 @@
         }
       },
       "checkConstraints": {
+        "focus_group_payment_intents_attempt_check": {
+          "name": "focus_group_payment_intents_attempt_check",
+          "value": "attempt > 0"
+        },
         "focus_group_payment_intents_captured_at_check": {
           "name": "focus_group_payment_intents_captured_at_check",
           "value": "isfinite(captured_at)"
@@ -36323,70 +36334,6 @@
         "focus_group_payment_intents_plan_check": {
           "name": "focus_group_payment_intents_plan_check",
           "value": "plan = ANY (ARRAY['full'::text, 'split'::text])"
-        }
-      },
-      "policies": {},
-      "isRLSEnabled": false
-    },
-    "public.focus_group_onboarding_requests": {
-      "name": "focus_group_onboarding_requests",
-      "schema": "",
-      "columns": {
-        "member_id": {
-          "name": "member_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "requested_by": {
-          "name": "requested_by",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "requested_at": {
-          "name": "requested_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "clock_timestamp()"
-        },
-        "last_attempt_at": {
-          "name": "last_attempt_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "delivered_at": {
-          "name": "delivered_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "focus_group_onboarding_requests_member_id_fkey": {
-          "name": "focus_group_onboarding_requests_member_id_fkey",
-          "tableFrom": "focus_group_onboarding_requests",
-          "tableTo": "focus_group_members",
-          "schemaTo": "public",
-          "columnsFrom": [
-            "member_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "focus_group_onboarding_requests_requested_by_check": {
-          "name": "focus_group_onboarding_requests_requested_by_check",
-          "value": "requested_by > 0"
         }
       },
       "policies": {},
@@ -36469,6 +36416,70 @@
         "focus_group_refunds_provider_refund_id_check": {
           "name": "focus_group_refunds_provider_refund_id_check",
           "value": "provider_refund_id ~ '^[A-Za-z0-9_-]{1,64}$'::text"
+        }
+      },
+      "policies": {},
+      "isRLSEnabled": false
+    },
+    "public.focus_group_onboarding_requests": {
+      "name": "focus_group_onboarding_requests",
+      "schema": "",
+      "columns": {
+        "member_id": {
+          "name": "member_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "requested_by": {
+          "name": "requested_by",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requested_at": {
+          "name": "requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "last_attempt_at": {
+          "name": "last_attempt_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "delivered_at": {
+          "name": "delivered_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "focus_group_onboarding_requests_member_id_fkey": {
+          "name": "focus_group_onboarding_requests_member_id_fkey",
+          "tableFrom": "focus_group_onboarding_requests",
+          "tableTo": "focus_group_members",
+          "schemaTo": "public",
+          "columnsFrom": [
+            "member_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "focus_group_onboarding_requests_requested_by_check": {
+          "name": "focus_group_onboarding_requests_requested_by_check",
+          "value": "requested_by > 0"
         }
       },
       "policies": {},
@@ -40505,7 +40516,7 @@
         }
       },
       "isExisting": false,
-      "definition": "SELECT m.sales_manager_id, m.id AS member_id, sum(p.amount_minor)::bigint / 4 AS commission_minor, max(p.captured_at) AS earned_at FROM focus_group_members m JOIN focus_group_payment_intents p ON p.member_id = m.id WHERE m.source_type = 'MANAGER'::text AND p.captured_at <= p.expires_at GROUP BY m.sales_manager_id, m.id, p.plan HAVING p.plan = 'full'::text AND count(*) = 1 OR p.plan = 'split'::text AND count(*) = 2",
+      "definition": "SELECT m.sales_manager_id, m.id AS member_id, sum(p.amount_minor)::bigint / 4 AS commission_minor, max(p.captured_at) AS earned_at FROM focus_group_members m JOIN focus_group_payment_intents p ON p.member_id = m.id WHERE m.source_type = 'MANAGER'::text AND p.captured_at <= p.expires_at AND fg_payment_retains_value(p.id, p.amount_minor) GROUP BY m.sales_manager_id, m.id, p.plan HAVING p.plan = 'full'::text AND count(*) = 1 OR p.plan = 'split'::text AND count(*) = 2",
       "materialized": false
     },
     "public.focus_group_outstanding_commissions": {

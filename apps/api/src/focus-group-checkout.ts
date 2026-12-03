@@ -13,10 +13,7 @@ import type { FocusGroupCheckout } from "./focus-group-invitation.js";
 import type { LmInput } from "./lm-promo-dialog.js";
 
 const selectionMessages = new Map([
-  [
-    "fg_payment_window_closed",
-    "Срок оплаты фокус-группы истёк.",
-  ],
+  ["fg_payment_window_closed", "Срок оплаты фокус-группы истёк."],
   [
     "fg_first_installment_required",
     "Второй взнос будет доступен после подтверждения первого взноса.",
@@ -25,10 +22,7 @@ const selectionMessages = new Map([
     "fg_payment_plan_conflict",
     "У вас уже есть заказ. Откройте ранее выбранный способ оплаты.",
   ],
-  [
-    "fg_member_required",
-    "Сначала откройте приглашение в фокус-группу.",
-  ],
+  ["fg_member_required", "Сначала откройте приглашение в фокус-группу."],
 ]);
 
 export function focusGroupCheckoutForBot(
@@ -49,9 +43,10 @@ export function focusGroupCheckoutForBot(
           await tx.execute<{
             id: string;
             amount_minor: string;
+            attempt: number;
             provider_payment_id: string | null;
           }>(
-            sql`select id, amount_minor::text, provider_payment_id from fg_reserve_payment(
+            sql`select id, amount_minor::text, provider_payment_id, attempt from fg_reserve_payment(
           ${scopeKey}, ${input.telegramUserId}::bigint, ${plan}, ${installment}::smallint)`,
           )
         ).rows[0];
@@ -87,7 +82,10 @@ export function focusGroupCheckoutForBot(
     const contact = receiptEmail
       ? { email: receiptEmail, phone: undefined }
       : await config.contacts?.receiptContactForOrder(intent.id);
-    if (!contact || (!contact.email && !contact.phone))
+    if (
+      !intent.provider_payment_id &&
+      (!contact || (!contact.email && !contact.phone))
+    )
       return {
         kind: "message",
         text: `Укажите почту для кассового чека. Отправьте команду ниже в этом личном чате, заменив адрес на свой. Мы передадим его ЮKassa для отправки чека.\n\n/fg_receipt ${installment === 2 ? "second" : plan} name@example.ru`,
@@ -99,36 +97,49 @@ export function focusGroupCheckoutForBot(
       {
         id: intent.id,
         paymentId: intent.provider_payment_id,
+        attempt: intent.attempt,
         amountMinor: BigInt(intent.amount_minor),
       },
-      {
-        returnUrl: config.returnUrl,
-        receipt: {
-          customer: contact.email
-            ? { email: contact.email }
-            : { phone: contact.phone! },
-          item: {
-            ...config.item,
-            description:
-              plan === "full"
-                ? "Участие в фокус-группе"
-                : `Участие в фокус-группе, взнос ${installment} из 2`,
-          },
-        },
-      },
+      contact
+        ? {
+            returnUrl: config.returnUrl,
+            receipt: {
+              customer: contact.email
+                ? { email: contact.email }
+                : { phone: contact.phone! },
+              item: {
+                ...config.item,
+                description:
+                  plan === "full"
+                    ? "Участие в фокус-группе"
+                    : `Участие в фокус-группе, взнос ${installment} из 2`,
+              },
+            },
+          }
+        : null,
       async (id) => {
         await db.execute(
-          sql`select fg_bind_provider_payment(${intent.id}::uuid,${id})`,
+          sql`select fg_bind_provider_payment(${intent.id}::uuid,${id},${intent.attempt}::integer)`,
         );
       },
     );
+    if (checkout.canceled) {
+      await db.execute(sql`update focus_group_payment_intents set attempt=attempt+1, provider_payment_id=null
+        where id=${intent.id}::uuid and attempt=${intent.attempt} and provider_payment_id=${checkout.paymentId} and captured_at is null`);
+      const action = installment === 2 ? "second" : plan;
+      return {
+        kind: "message",
+        text: "Платёж отменён. Вы можете начать новую оплату.",
+        buttons: [
+          [{ text: "Начать новую оплату", callback_data: `fg:pay:${action}` }],
+        ],
+      };
+    }
     return checkout.url
       ? {
           kind: "message",
           text: "Оплатите участие на странице ЮKassa.",
-          buttons: [
-            [{ text: "Перейти к оплате", url: checkout.url }],
-          ],
+          buttons: [[{ text: "Перейти к оплате", url: checkout.url }]],
         }
       : {
           kind: "message",

@@ -113,12 +113,25 @@ CREATE TABLE focus_group_payment_intents (
   expires_at timestamptz NOT NULL CHECK (isfinite(expires_at)),
   payer_user_id uuid REFERENCES users(id),
   provider_payment_id text UNIQUE,
+  attempt integer NOT NULL DEFAULT 1 CHECK (attempt > 0),
   captured_at timestamptz CHECK (isfinite(captured_at)),
   UNIQUE (member_id, installment),
   CHECK (captured_at IS NULL OR provider_payment_id IS NOT NULL),
   CHECK ((plan = 'full' AND installment = 1 AND amount_minor = 4800000)
       OR (plan = 'split' AND amount_minor = 2500000))
 );
+--> statement-breakpoint
+CREATE TABLE focus_group_refunds (
+  provider_refund_id text PRIMARY KEY CHECK (provider_refund_id ~ '^[A-Za-z0-9_-]{1,64}$'),
+  intent_id uuid NOT NULL REFERENCES focus_group_payment_intents(id),
+  amount_minor bigint NOT NULL CHECK (amount_minor > 0),
+  provider_created_at timestamptz NOT NULL CHECK (isfinite(provider_created_at))
+);
+CREATE INDEX focus_group_refund_intent ON focus_group_refunds(intent_id);
+CREATE FUNCTION fg_payment_retains_value(intent uuid, amount bigint)
+RETURNS boolean LANGUAGE sql STABLE STRICT SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT amount > coalesce(sum(r.amount_minor),0) FROM public.focus_group_refunds r WHERE r.intent_id=intent
+$$;
 --> statement-breakpoint
 CREATE FUNCTION fg_second_deadline(first_capture timestamptz)
 RETURNS timestamptz LANGUAGE sql IMMUTABLE STRICT AS $$
@@ -145,7 +158,8 @@ BEGIN
     deadline := timestamptz '2026-12-26 00:00:00+03' - interval '1 microsecond';
   ELSE
     SELECT * INTO prior FROM public.focus_group_payment_intents
-      WHERE member_id = participant AND installment = 1 AND plan = 'split' AND captured_at <= expires_at;
+      WHERE member_id = participant AND installment = 1 AND plan = 'split' AND captured_at <= expires_at
+        AND public.fg_payment_retains_value(id,amount_minor);
     IF NOT FOUND THEN RAISE EXCEPTION 'fg_first_installment_required'; END IF;
     deadline := public.fg_second_deadline(prior.captured_at);
   END IF;
@@ -170,6 +184,7 @@ SELECT m.sales_manager_id, m.id AS member_id,
 FROM focus_group_members m
 JOIN focus_group_payment_intents p ON p.member_id = m.id
 WHERE m.source_type = 'MANAGER' AND p.captured_at <= p.expires_at
+  AND public.fg_payment_retains_value(p.id,p.amount_minor)
 GROUP BY m.sales_manager_id, m.id, p.plan
 HAVING (p.plan = 'full' AND count(*) = 1)
     OR (p.plan = 'split' AND count(*) = 2);
@@ -181,14 +196,6 @@ CREATE TABLE focus_group_onboarding_requests (
   last_attempt_at timestamptz,
   delivered_at timestamptz
 );
---> statement-breakpoint
-CREATE TABLE focus_group_refunds (
-  provider_refund_id text PRIMARY KEY CHECK (provider_refund_id ~ '^[A-Za-z0-9_-]{1,64}$'),
-  intent_id uuid NOT NULL REFERENCES focus_group_payment_intents(id),
-  amount_minor bigint NOT NULL CHECK (amount_minor > 0),
-  provider_created_at timestamptz NOT NULL CHECK (isfinite(provider_created_at))
-);
-CREATE INDEX focus_group_refund_intent ON focus_group_refunds(intent_id);
 --> statement-breakpoint
 CREATE FUNCTION fg_installments_current(member uuid, observed_at timestamptz)
 RETURNS boolean LANGUAGE sql STABLE STRICT SET search_path = pg_catalog, public, pg_temp AS $$
@@ -256,17 +263,17 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_tem
 $$;
 --> statement-breakpoint
 -- Bind the object returned by the authenticated checkout operation before settlement.
-CREATE FUNCTION fg_bind_provider_payment(intent_id uuid, payment_id text)
+CREATE FUNCTION fg_bind_provider_payment(intent_id uuid, payment_id text, expected_attempt integer)
 RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   IF payment_id IS NULL OR payment_id !~ '^[A-Za-z0-9_-]{1,64}$' THEN
     RAISE EXCEPTION 'fg_provider_id_invalid';
   END IF;
   UPDATE public.focus_group_payment_intents SET provider_payment_id = payment_id
-    WHERE id = intent_id AND (provider_payment_id IS NULL OR provider_payment_id = payment_id);
+    WHERE id = intent_id AND attempt=expected_attempt AND (provider_payment_id IS NULL OR provider_payment_id = payment_id);
   IF NOT FOUND THEN RAISE EXCEPTION 'fg_provider_binding_conflict'; END IF;
 END $$;
-REVOKE ALL ON FUNCTION fg_bind_provider_payment(uuid,text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION fg_bind_provider_payment(uuid,text,integer) FROM PUBLIC;
 --> statement-breakpoint
 CREATE TABLE focus_group_chat_invites (
   member_id uuid PRIMARY KEY REFERENCES focus_group_members(id),
@@ -444,6 +451,7 @@ BEGIN
         SELECT 1 FROM public.focus_group_payment_intents first_payment
         WHERE first_payment.member_id=m.id AND first_payment.installment=1 AND first_payment.plan='split'
           AND first_payment.payer_user_id=NEW.payer_user_id AND first_payment.captured_at<=first_payment.expires_at
+          AND public.fg_payment_retains_value(first_payment.id,first_payment.amount_minor)
       ))
     ON CONFLICT (resident_user_id) DO NOTHING;
   RETURN NULL;

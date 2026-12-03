@@ -275,6 +275,7 @@ const HAND_SQL_FUNCTIONS = [
   "fg_installments_current",
   "fg_offer_open",
   "fg_offer_source",
+  "fg_payment_retains_value",
   "fg_prepare_manager_payout",
   "fg_queue_installment_reminders",
   "fg_queue_sale_notice",

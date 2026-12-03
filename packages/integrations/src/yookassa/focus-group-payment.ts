@@ -33,22 +33,33 @@ export async function reconcileFocusGroupPayment(
 export async function createFocusGroupCheckout(
   client: Pick<YooKassaClient, "createPayment" | "getPayment">,
   mode: YooKassaMode,
-  intent: { id: string; paymentId: string | null; amountMinor: bigint },
-  terms: { receipt: YooKassaReceiptInput; returnUrl: string },
+  intent: {
+    id: string;
+    paymentId: string | null;
+    amountMinor: bigint;
+    attempt?: number;
+  },
+  terms: { receipt: YooKassaReceiptInput; returnUrl: string } | null,
   bind: (paymentId: string) => Promise<void>,
-): Promise<{ paymentId: string; url: string | null }> {
+): Promise<{ paymentId: string; url: string | null; canceled?: true }> {
   if (intent.amountMinor !== 4800000n && intent.amountMinor !== 2500000n)
     throw new Error("fg_checkout_amount_invalid");
-  const payment = intent.paymentId
-    ? await client.getPayment(intent.paymentId)
-    : await client.createPayment({
-        amountMinor: intent.amountMinor,
-        idempotencyKey: intent.id,
-        description: terms.receipt.item.description,
-        returnUrl: terms.returnUrl,
-        metadata: { purpose: "focus_group", operation_id: intent.id },
-        receipt: terms.receipt,
-      });
+  const getOrCreate = async () => {
+    if (intent.paymentId) return client.getPayment(intent.paymentId);
+    if (!terms) throw new Error("fg_checkout_receipt_required");
+    return client.createPayment({
+      amountMinor: intent.amountMinor,
+      idempotencyKey:
+        !intent.attempt || intent.attempt === 1
+          ? intent.id
+          : `${intent.id}-${intent.attempt}`,
+      description: terms.receipt.item.description,
+      returnUrl: terms.returnUrl,
+      metadata: { purpose: "focus_group", operation_id: intent.id },
+      receipt: terms.receipt,
+    });
+  };
+  const payment = await getOrCreate();
   if (
     (intent.paymentId !== null && payment.id !== intent.paymentId) ||
     payment.metadata.operation_id !== intent.id ||
@@ -58,7 +69,9 @@ export async function createFocusGroupCheckout(
     BigInt(payment.amount.value.replace(".", "")) !== intent.amountMinor
   )
     throw new Error("fg_provider_binding_mismatch");
-  await bind(payment.id);
+  if (!intent.paymentId) await bind(payment.id);
+  if (payment.status === "canceled" && !payment.paid)
+    return { paymentId: payment.id, url: null, canceled: true };
   if (payment.status !== "pending" || payment.paid || !payment.confirmation)
     return { paymentId: payment.id, url: null };
   const url = new URL(payment.confirmation.url);

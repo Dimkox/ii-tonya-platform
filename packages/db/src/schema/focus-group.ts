@@ -5,6 +5,7 @@ import {
   date,
   foreignKey,
   index,
+  integer,
   pgTable,
   primaryKey,
   smallint,
@@ -108,6 +109,7 @@ export const focusGroupPaymentIntents = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     payerUserId: uuid("payer_user_id"),
     providerPaymentId: text("provider_payment_id"),
+    attempt: integer("attempt").notNull().default(1),
     capturedAt: timestamp("captured_at", { withTimezone: true }),
   },
   (table) => [
@@ -140,6 +142,7 @@ export const focusGroupPaymentIntents = pgTable(
       "focus_group_payment_intents_check1",
       sql`((plan = 'full'::text) AND (installment = 1) AND (amount_minor = 4800000)) OR ((plan = 'split'::text) AND (amount_minor = 2500000))`,
     ),
+    check("focus_group_payment_intents_attempt_check", sql`attempt > 0`),
     check(
       "focus_group_payment_intents_currency_check",
       sql`currency = 'RUB'::text`,
