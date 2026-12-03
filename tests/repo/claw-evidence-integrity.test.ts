@@ -101,8 +101,7 @@ const fixture = async (
   };
 };
 
-// Recomputed here with node:crypto rather than the sha256sum the verifier shells out to, so
-// a pin checks the file and not just the tool that wrote it.
+// Recompute the digest from the fixture bytes independently of the verifier output.
 const sha256File = (path: string): string =>
   createHash("sha256").update(readFileSync(path)).digest("hex");
 
