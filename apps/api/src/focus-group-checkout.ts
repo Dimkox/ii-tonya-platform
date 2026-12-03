@@ -76,8 +76,8 @@ export function focusGroupCheckoutForBot(
     if (!intent)
       return {
         kind: "message",
-        text: "Для оплаты нужен зарегистрированный аккаунт в промоботе.",
-        buttons: [],
+        text: "Для оплаты зарегистрируйтесь в промоботе. После регистрации отправьте /start и снова выберите способ оплаты.",
+        buttons: [[{ text: "Зарегистрироваться", callback_data: "wl:first" }]],
       };
     const contact = receiptEmail
       ? { email: receiptEmail, phone: undefined }

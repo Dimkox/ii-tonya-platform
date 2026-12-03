@@ -84,3 +84,35 @@ it.each([
     expect(contacts.receiptContactForOrder).not.toHaveBeenCalled();
   },
 );
+
+it("opens the normal waitlist registration for an invited payer without an active identity", async () => {
+  const execute = vi
+    .fn()
+    .mockResolvedValueOnce({
+      rows: [
+        {
+          id: "intent",
+          amount_minor: "2500000",
+          attempt: 1,
+          provider_payment_id: null,
+        },
+      ],
+    })
+    .mockResolvedValueOnce({ rows: [{ payer: null }] });
+  const transaction = async (
+    work: (tx: { execute: typeof execute }) => Promise<unknown>,
+  ) => work({ execute });
+  const checkout = focusGroupCheckoutForBot(
+    { transaction } as never,
+    "scope",
+    {} as never,
+  );
+  const response = await checkout({ telegramUserId: "42" } as never)(
+    "split",
+    1,
+  );
+  expect(response.buttons).toEqual([
+    [{ text: "Зарегистрироваться", callback_data: "wl:first" }],
+  ]);
+  expect(response.text).toContain("/start");
+});
