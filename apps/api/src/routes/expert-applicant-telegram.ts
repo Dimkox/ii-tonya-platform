@@ -5,6 +5,7 @@ import type { FastifyPluginAsync } from "fastify";
 import type { ExpertApplicantService } from "@ii-tonya/application";
 import type { LmInput, LmResult } from "../lm-promo-dialog.js";
 export interface ExpertApplicantTelegramCapability {
+  focusGroup?: (input: LmInput) => Promise<LmResult | null>;
   leadManager?: (input: LmInput) => Promise<LmResult | null>;
   verificationFormEnabled?: boolean;
   separatedSalesEnabled?: boolean;
@@ -99,6 +100,10 @@ export const expertApplicantTelegramRoutes: FastifyPluginAsync<{
             callback.data.startsWith("rv:") ||
             callback.data.startsWith("wl:") ||
             (c.leadManager !== undefined && callback.data.startsWith("lm:")) ||
+            (c.focusGroup !== undefined &&
+              (/^fg:mp:(accept|decline|stats)$/u.test(callback.data) ||
+                callback.data === "fg:profile:start" ||
+                /^fg:pay:(full|split|second)$/u.test(callback.data))) ||
             (c.separatedSalesEnabled === true &&
               callback.data === "st:current") ||
             (c.separatedSalesEnabled && /^(ss|sb):/u.test(callback.data)) ||
@@ -242,8 +247,10 @@ export const expertApplicantTelegramRoutes: FastifyPluginAsync<{
           ...(media === undefined ? {} : { media }),
         };
         // A disabled resident form must not disable signed LM contract uploads.
-        if (c.leadManager && !correction) {
-          const result = await c.leadManager(input);
+        if ((c.focusGroup || c.leadManager) && !correction) {
+          const result =
+            (!media && (await c.focusGroup?.(input))) ||
+            (await c.leadManager?.(input));
           if (result?.kind === "continue") input.text = result.text;
           else if (result) {
             await acknowledge();

@@ -3,9 +3,13 @@ import Fastify from "fastify";
 import { expect, it, vi } from "vitest";
 import { expertApplicantTelegramRoutes } from "./routes/expert-applicant-telegram.js";
 import type { LmInput, LmResult } from "./lm-promo-dialog.js";
+import { salesManagerRegistration } from "./focus-group-registration.js";
 
 const token = randomBytes(24).toString("hex");
-async function fixture(lm: (input: LmInput) => Promise<LmResult | null>) {
+async function fixture(
+  lm: (input: LmInput) => Promise<LmResult | null>,
+  focusGroup?: (input: LmInput) => Promise<LmResult | null>,
+) {
   const app = Fastify({ logger: false });
   const handle = vi.fn(async () => ({
     status: "handled" as const,
@@ -18,6 +22,7 @@ async function fixture(lm: (input: LmInput) => Promise<LmResult | null>) {
       botKey: "promo",
       webhookSecret: token,
       leadManager: lm,
+      ...(focusGroup ? { focusGroup } : {}),
       service: { handle },
     },
   });
@@ -31,6 +36,47 @@ async function fixture(lm: (input: LmInput) => Promise<LmResult | null>) {
   return { app, post, handle };
 }
 const base = { from: { id: 77 }, chat: { id: 77, type: "private" } };
+it("routes manager consent only in the enabled private promo bot", async () => {
+  const consent = vi.fn(async () => "MP_FG_TEST");
+  const lm = vi.fn(async () => null);
+  const enabled = await fixture(lm, (input) =>
+    salesManagerRegistration(input.text, input.callbackData, consent),
+  );
+  const disabled = await fixture(lm);
+  const callback = {
+    id: "token",
+    from: base.from,
+    message: { chat: base.chat, from: { id: 123, is_bot: true } },
+    data: "fg:mp:accept",
+  };
+  try {
+    for (const text of ["МП_ФГ", "/start MP_REG"]) {
+      const reply = await enabled.post({ message: { ...base, text } });
+      expect(
+        reply.json().reply_markup.inline_keyboard[0][0].callback_data,
+      ).toBe(callback.data);
+    }
+    expect((await disabled.post({ callback_query: callback })).statusCode).toBe(
+      400,
+    );
+    expect(
+      (
+        await enabled.post({
+          callback_query: { ...callback, data: "fg:mp:decline" },
+        })
+      ).json().text,
+    ).toContain("отменена");
+    expect(consent).not.toHaveBeenCalled();
+    expect(
+      (await enabled.post({ callback_query: callback })).json().text,
+    ).toContain("MP_FG_TEST");
+    expect(consent).toHaveBeenCalledOnce();
+    expect(lm).not.toHaveBeenCalled();
+  } finally {
+    await enabled.app.close();
+    await disabled.app.close();
+  }
+});
 it("sends a printable LM file through the authenticated promo webhook", async () => {
   const text = vi.fn(async (): Promise<LmResult> => ({
     kind: "document",

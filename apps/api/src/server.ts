@@ -1,3 +1,4 @@
+import { focusGroupPaymentWebhook } from "./focus-group-checkout.js";
 import { createLmComposition } from "./lm-staff-composition.js";
 import {
   resolveIntegrationBoundaries,
@@ -199,6 +200,9 @@ export const createDefaultLifecycle = (
     paymentsPilot?: PaymentsPilotService;
     receiptDisclosureGateway?: ExperimentalGatewayIpc;
     receiptDisclosureKeyVersion?: string;
+    focusGroupCheckout?: NonNullable<
+      Parameters<typeof createExpertApplicantComposition>[2]
+    >["focusGroupCheckout"];
     earlyBirdRuntime?: EarlyBirdOwnerRuntimeConfiguration;
     /** Live Selarti / Telegram callback capabilities, used only when their env flag is on. */
     integrationBoundaries?: IntegrationBoundaryCapabilities;
@@ -821,6 +825,9 @@ export const createDefaultLifecycle = (
       db,
       config,
       {
+        ...(options.focusGroupCheckout
+          ? { focusGroupCheckout: options.focusGroupCheckout }
+          : {}),
         ...(lm?.cards ? { cardFormLink: lm.cards.partnerLink } : {}),
         ...(earlyBirdWave ? { wave: earlyBirdWave } : {}),
         ...(applicantReceipt && config.payerReceipt
@@ -905,6 +912,15 @@ export const createDefaultLifecycle = (
         ? {
             yookassaWebhook: {
               ...options.yookassaWebhook,
+              ...(config.expertApplicant?.focusGroupEnabled &&
+              options.focusGroupCheckout
+                ? {
+                    focusGroupPayment: focusGroupPaymentWebhook(
+                      db,
+                      options.focusGroupCheckout,
+                    ),
+                  }
+                : {}),
               ...(options.publicExpertRuntime
                 ? { publicPayment: options.publicExpertRuntime }
                 : {}),

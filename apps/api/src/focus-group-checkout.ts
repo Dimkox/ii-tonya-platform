@@ -1,0 +1,185 @@
+import { sql } from "drizzle-orm";
+import type { DrizzleDb } from "@ii-tonya/db";
+import {
+  createFocusGroupCheckout,
+  reconcileFocusGroupPayment,
+  type YooKassaNotification,
+  type YooKassaClient,
+  type YooKassaMode,
+  type YooKassaReceiptContactPort,
+  type YooKassaReceiptInput,
+} from "@ii-tonya/integrations";
+import type { FocusGroupCheckout } from "./focus-group-invitation.js";
+import type { LmInput } from "./lm-promo-dialog.js";
+
+const selectionMessages = new Map([
+  ["fg_payment_window_closed", "Срок оплаты фокус-группы истёк."],
+  [
+    "fg_first_installment_required",
+    "Второй взнос будет доступен после подтверждения первого взноса.",
+  ],
+  [
+    "fg_payment_plan_conflict",
+    "У вас уже есть заказ. Откройте ранее выбранный способ оплаты.",
+  ],
+  ["fg_member_required", "Сначала откройте приглашение в фокус-группу."],
+]);
+
+export function focusGroupCheckoutForBot(
+  db: DrizzleDb,
+  scopeKey: string,
+  config: {
+    client: YooKassaClient;
+    mode: YooKassaMode;
+    returnUrl: string;
+    item: Omit<YooKassaReceiptInput["item"], "description">;
+    contacts: YooKassaReceiptContactPort;
+  },
+): (input: LmInput) => FocusGroupCheckout {
+  return (input) => async (plan, installment) => {
+    const intent = await db
+      .transaction(async (tx) => {
+        const row = (
+          await tx.execute<{
+            id: string;
+            amount_minor: string;
+            provider_payment_id: string | null;
+          }>(
+            sql`select id, amount_minor::text, provider_payment_id from fg_reserve_payment(
+          ${scopeKey}, ${input.telegramUserId}::bigint, ${plan}, ${installment}::smallint)`,
+          )
+        ).rows[0];
+        if (!row) throw new Error("fg_checkout_reservation_missing");
+        const owner = await tx.execute<{ payer: string | null }>(
+          sql`select fg_bind_checkout_payer(${row.id}::uuid, ${scopeKey}, ${input.telegramUserId}::bigint) as payer`,
+        );
+        return owner.rows[0]?.payer ? row : null;
+      })
+      .catch((failure: unknown) => {
+        const cause =
+          failure instanceof Error && failure.cause instanceof Error
+            ? failure.cause
+            : failure;
+        if (
+          cause instanceof Error &&
+          "code" in cause &&
+          cause.code === "P0001"
+        ) {
+          const message = selectionMessages.get(cause.message);
+          if (message) return message;
+        }
+        throw failure;
+      });
+    if (typeof intent === "string")
+      return { kind: "message", text: intent, buttons: [] };
+    if (!intent)
+      return {
+        kind: "message",
+        text: "Для оплаты нужен зарегистрированный аккаунт в промоботе.",
+        buttons: [],
+      };
+    const contact = await config.contacts.receiptContactForOrder(intent.id);
+    if (!contact || (!contact.email && !contact.phone))
+      return {
+        kind: "message",
+        text: "Для оплаты нужен подтверждённый контакт для кассового чека.",
+        buttons: [],
+      };
+    const checkout = await createFocusGroupCheckout(
+      config.client,
+      config.mode,
+      {
+        id: intent.id,
+        paymentId: intent.provider_payment_id,
+        amountMinor: BigInt(intent.amount_minor),
+      },
+      {
+        returnUrl: config.returnUrl,
+        receipt: {
+          customer: contact.email
+            ? { email: contact.email }
+            : { phone: contact.phone! },
+          item: {
+            ...config.item,
+            description:
+              plan === "full"
+                ? "Участие в фокус-группе"
+                : `Участие в фокус-группе, взнос ${installment} из 2`,
+          },
+        },
+      },
+      async (id) => {
+        await db.execute(
+          sql`select fg_bind_provider_payment(${intent.id}::uuid,${id})`,
+        );
+      },
+    );
+    return checkout.url
+      ? {
+          kind: "message",
+          text: "Оплатите участие на странице ЮKassa.",
+          buttons: [[{ text: "Перейти к оплате", url: checkout.url }]],
+        }
+      : {
+          kind: "message",
+          text: "Платёж уже создан. Ссылка на оплату сейчас недоступна.",
+          buttons: [],
+        };
+  };
+}
+
+export function focusGroupPaymentWebhook(
+  db: DrizzleDb,
+  config: Pick<
+    Parameters<typeof focusGroupCheckoutForBot>[2],
+    "client" | "mode"
+  >,
+) {
+  return {
+    async handle(
+      notification: YooKassaNotification,
+      refundPaymentHint?: string,
+    ): Promise<"complete" | "absent" | "pending"> {
+      const isRefund = notification.event === "refund.succeeded";
+      if (!isRefund && notification.event !== "payment.succeeded")
+        return "absent";
+      const paymentId = isRefund ? refundPaymentHint : notification.object.id;
+      if (!paymentId) return "absent";
+      const intent = (
+        await db.execute<{ id: string; amount_minor: string }>(
+          sql`select id, amount_minor::text from focus_group_payment_intents where provider_payment_id=${paymentId}`,
+        )
+      ).rows[0];
+      if (!intent) return "absent";
+      const refund = isRefund
+        ? await config.client.getRefund(notification.object.id)
+        : null;
+      if (
+        refund &&
+        (refund.id !== notification.object.id ||
+          refund.paymentId !== paymentId ||
+          refund.status !== "succeeded" ||
+          refund.amount.currency !== "RUB")
+      )
+        return "pending";
+      const result = await reconcileFocusGroupPayment(
+        config.client,
+        config.mode,
+        { id: intent.id, paymentId, amountMinor: BigInt(intent.amount_minor) },
+        async (captured) => {
+          await db.transaction(async (tx) => {
+            await tx.execute(sql`select fg_record_provider_capture(${intent.id}::uuid,
+              ${paymentId}, ${intent.amount_minor}::bigint, 'RUB', ${captured}::timestamptz)`);
+            if (refund) {
+              const minor = BigInt(refund.amount.value.replace(".", ""));
+              await tx.execute(sql`select fg_record_provider_refund(${paymentId}, ${refund.id},
+                ${minor.toString()}::bigint, ${refund.createdAt}::timestamptz)`);
+            }
+          });
+        },
+      );
+      if (result !== "captured") return "pending";
+      return "complete";
+    },
+  };
+}

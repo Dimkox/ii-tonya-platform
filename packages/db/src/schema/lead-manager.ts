@@ -16,6 +16,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { focusGroupPaymentIntents } from "./focus-group.js";
 import { users } from "./identity.js";
 import { expertFirstResidencySettlements } from "./expert-residency.js";
 
@@ -265,6 +266,7 @@ export const lmCommissionsLog = pgTable(
     firstSettlementId: uuid("first_settlement_id"),
     waveIntentId: uuid("wave_intent_id"),
     deferredInvoiceId: uuid("deferred_invoice_id"),
+    focusGroupPaymentId: uuid("focus_group_payment_id"),
     amount: numeric("amount", { precision: 14, scale: 2 })
       .notNull()
       .default("1000"),
@@ -285,8 +287,8 @@ export const lmCommissionsLog = pgTable(
   (t) => [
     check("lm_commissions_log_amount_check", sql`amount = 1000::numeric`),
     check(
-      "lm_commissions_log_check",
-      sql`num_nonnulls(first_settlement_id, wave_intent_id, deferred_invoice_id) = 1`,
+      "lm_commission_one_payment",
+      sql`num_nonnulls(first_settlement_id, wave_intent_id, deferred_invoice_id, focus_group_payment_id) = 1`,
     ),
     check(
       "lm_commissions_log_check1",
@@ -320,6 +322,14 @@ export const lmCommissionsLog = pgTable(
     unique("lm_commissions_log_resident_user_id_key").on(t.residentUserId),
     unique("lm_commissions_log_first_settlement_id_key").on(
       t.firstSettlementId,
+    ),
+    foreignKey({
+      name: "lm_commissions_log_focus_group_payment_id_fkey",
+      columns: [t.focusGroupPaymentId],
+      foreignColumns: [focusGroupPaymentIntents.id],
+    }),
+    unique("lm_commissions_log_focus_group_payment_id_key").on(
+      t.focusGroupPaymentId,
     ),
     unique("lm_commissions_log_wave_intent_id_key").on(t.waveIntentId),
     unique("lm_commissions_log_deferred_invoice_id_key").on(

@@ -12,6 +12,7 @@ async function setup() {
   const decide = vi.fn(async () => true);
   const markPaid = vi.fn(async () => true);
   const capability = {
+    requestOnboarding: vi.fn(async (_target: string, _actor: string) => true),
     staffBotId: "12345",
     cardFormLink: (_actor: string, id: string) =>
       "https://ii-tonya.ru/v1/lm/cards?request=" + id,
@@ -54,6 +55,7 @@ async function setup() {
     markPaid,
     inject,
     callback,
+    requestOnboarding: capability.requestOnboarding,
     decidePayout: capability.decidePayout,
     payoutStatus: capability.payoutStatus,
   };
@@ -253,4 +255,37 @@ describe("LM staff decisions", () => {
       await s.app.close();
     }
   });
+});
+
+it("queues focus group onboarding only for the assigned human in the staff group", async () => {
+  const s = await setup();
+  try {
+    const message = {
+      text: "/start_onboarding@ii_tonya_staff_bot 789",
+      from: { id: 456, is_bot: false },
+      chat,
+    };
+    await s.inject({ message }, "wrong");
+    await s.inject({ message: { ...message, from: { id: 457 } } });
+    await s.inject({
+      message: { ...message, from: { id: 456, is_bot: true } },
+    });
+    await s.inject({ message: { ...message, chat: { ...chat, id: -2000 } } });
+    await s.inject({
+      message: { ...message, text: "/start_onboarding 789 extra" },
+    });
+    expect(s.requestOnboarding).not.toHaveBeenCalled();
+    const response = await s.inject({ message });
+    expect(s.requestOnboarding).toHaveBeenCalledExactlyOnceWith("789", "456");
+    expect(response.json().text).toContain("Заявка на запуск анкеты сохранена");
+    s.requestOnboarding.mockResolvedValueOnce(false);
+    const unpaid = await s.inject({
+      message: { ...message, text: "/start_onboarding 789" },
+    });
+    expect(unpaid.json().text).toContain(
+      "Участник с подтверждённым первым платежом не найден",
+    );
+  } finally {
+    await s.app.close();
+  }
 });

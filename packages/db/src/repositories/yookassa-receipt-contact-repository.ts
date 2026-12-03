@@ -23,7 +23,10 @@ interface StoredContact extends Record<string, unknown> {
 }
 
 export class PostgresYooKassaReceiptContactAuthority implements YooKassaReceiptContactAuthority {
-  constructor(private readonly db: Pick<DrizzleDb, "execute">) {}
+  constructor(
+    private readonly db: Pick<DrizzleDb, "execute">,
+    private readonly product: "residency" | "focus_group" = "residency",
+  ) {}
 
   async latestForOrder(
     orderId: string,
@@ -39,17 +42,17 @@ export class PostgresYooKassaReceiptContactAuthority implements YooKassaReceiptC
       CONFIG_VALUE.exec(policyVersion)?.[0] !== policyVersion
     )
       return null;
-    const result = await this.db.execute<StoredContact>(sql`
-      select contact.id::text as "contactId",
-        contact.contact_kind as "contactKind",
-        contact.ciphertext,
-        contact.key_reference as "keyReference",
-        consent.decision as "consentDecision",
-        consent.consent_type as "consentPurpose",
-        consent.policy_version as "policyVersion",
-        contact.verified_at as "verifiedAt",
-        contact.revoked_at as "revokedAt"
-      from expert_residency_orders residency_order
+    const payerFrom =
+      this.product === "focus_group"
+        ? sql`from focus_group_payment_intents fg_order
+          join users subject on subject.id = fg_order.payer_user_id and subject.active
+          join focus_group_members member on member.id = fg_order.member_id
+          join channel_identities identity on identity.user_id = subject.id
+            and identity.provider = 'telegram' and identity.status = 'active'
+            and identity.bot_key = member.bot_key
+            and identity.external_id = member.telegram_user_id::text
+            and identity.external_chat_id = identity.external_id`
+        : sql`from expert_residency_orders residency_order
       join experts expert on expert.id = residency_order.expert_id
       left join expert_campaign_quotes quote
         on residency_order.commercial_policy_version = 'expert_campaign_v1'
@@ -71,7 +74,22 @@ export class PostgresYooKassaReceiptContactAuthority implements YooKassaReceiptC
         when residency_order.commercial_policy_version = 'expert_campaign_v1'
           then quote.user_id
         else expert.user_id
-      end and subject.active = true
+      end and subject.active = true`;
+    const paymentOrderId =
+      this.product === "focus_group"
+        ? sql`fg_order.id`
+        : sql`residency_order.id`;
+    const result = await this.db.execute<StoredContact>(sql`
+      select contact.id::text as "contactId",
+        contact.contact_kind as "contactKind",
+        contact.ciphertext,
+        contact.key_reference as "keyReference",
+        consent.decision as "consentDecision",
+        consent.consent_type as "consentPurpose",
+        consent.policy_version as "policyVersion",
+        contact.verified_at as "verifiedAt",
+        contact.revoked_at as "revokedAt"
+      ${payerFrom}
       -- Select the latest purpose contact BEFORE validating its evidence. A bad
       -- or denied newest row must not uncover an older eligible contact.
       join lateral (
@@ -86,7 +104,7 @@ export class PostgresYooKassaReceiptContactAuthority implements YooKassaReceiptC
         and consent.decision = contact.consent_decision
         and consent.consent_type = contact.consent_purpose
         and consent.policy_version = contact.policy_version
-      where residency_order.id = ${orderId}::uuid
+      where ${paymentOrderId} = ${orderId}::uuid
         and consent.consent_type = ${consentPurpose}
         and consent.policy_version = ${policyVersion}
         and consent.decision = 'granted'

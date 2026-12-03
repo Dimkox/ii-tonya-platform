@@ -1,0 +1,86 @@
+import { expect, it, vi } from "vitest";
+import {
+  focusGroupCheckoutForBot,
+  focusGroupPaymentWebhook,
+} from "./focus-group-checkout.js";
+
+it.each(["bound", "foreign", "pending"] as const)(
+  "checks authenticated refund and payment before recording %s refund",
+  async (scenario) => {
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce({
+        rows: [{ id: "intent", amount_minor: "4800000" }],
+      })
+      .mockResolvedValue({ rows: [] });
+    const getRefund = vi.fn(async () => ({
+      id: "refund",
+      paymentId: scenario === "foreign" ? "other" : "payment",
+      status: scenario === "pending" ? "pending" : "succeeded",
+      amount: { value: "20000.00", currency: "RUB" },
+      createdAt: "2026-12-03T02:00:00Z",
+    }));
+    const getPayment = vi.fn(async () => ({
+      id: "payment",
+      test: true,
+      status: "succeeded",
+      paid: true,
+      metadata: { purpose: "focus_group", operation_id: "intent" },
+      amount: { value: "48000.00", currency: "RUB" },
+      createdAt: "2026-12-01T01:00:00Z",
+      capturedAt: "2026-12-01T02:00:00Z",
+    }));
+    const transaction = vi.fn(
+      async (work: (tx: { execute: typeof execute }) => Promise<void>) =>
+        work({ execute }),
+    );
+    const handler = focusGroupPaymentWebhook(
+      { execute, transaction } as never,
+      {
+        client: { getPayment, getRefund } as never,
+        mode: "test",
+      },
+    );
+    const result = await handler.handle(
+      {
+        type: "notification",
+        event: "refund.succeeded",
+        object: { id: "refund" },
+      },
+      "payment",
+    );
+    expect(result).toBe(scenario === "bound" ? "complete" : "pending");
+    expect(transaction).toHaveBeenCalledTimes(scenario === "bound" ? 1 : 0);
+    expect(getRefund).toHaveBeenCalledWith("refund");
+    expect(getPayment).toHaveBeenCalledTimes(scenario === "bound" ? 1 : 0);
+    expect(execute).toHaveBeenCalledTimes(scenario === "bound" ? 3 : 1);
+  },
+);
+
+it.each([
+  ["fg_payment_window_closed", "Срок оплаты"],
+  ["fg_first_installment_required", "первого взноса"],
+  ["fg_payment_plan_conflict", "ранее выбранный"],
+  ["fg_member_required", "приглашение"],
+])(
+  "explains an unavailable selection without contacting the provider: %s",
+  async (message, expected) => {
+    const error = Object.assign(new Error(message), { code: "P0001" });
+    const transaction = vi
+      .fn()
+      .mockRejectedValue(new Error("query failed", { cause: error }));
+    const contacts = { receiptContactForOrder: vi.fn() };
+    const checkout = focusGroupCheckoutForBot(
+      { transaction } as never,
+      "scope",
+      { contacts } as never,
+    );
+    const response = await checkout({ telegramUserId: "42" } as never)(
+      "full",
+      1,
+    );
+    expect(response.text).toContain(expected);
+    expect(response.buttons).toEqual([]);
+    expect(contacts.receiptContactForOrder).not.toHaveBeenCalled();
+  },
+);

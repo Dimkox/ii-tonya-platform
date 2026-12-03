@@ -266,6 +266,26 @@ const HAND_SQL_FUNCTIONS = [
   "expert_sales_quote_source",
   "expert_sales_receipt_authority",
   "expert_sales_selection_source",
+  "fg_accrue_lead_manager",
+  "fg_bind_checkout_payer",
+  "fg_bind_provider_payment",
+  "fg_decide_payout",
+  "fg_enter_offer",
+  "fg_has_interview_access",
+  "fg_installments_current",
+  "fg_offer_open",
+  "fg_offer_source",
+  "fg_prepare_manager_payout",
+  "fg_queue_installment_reminders",
+  "fg_queue_sale_notice",
+  "fg_record_provider_capture",
+  "fg_record_provider_refund",
+  "fg_register_sales_manager",
+  "fg_reminder_stage",
+  "fg_request_onboarding",
+  "fg_reserve_payment",
+  "fg_run_daily_payouts",
+  "fg_second_deadline",
   "hashtags_synonyms_valid",
   "lm_accrue",
   "lm_attribute",
@@ -566,6 +586,8 @@ const HAND_SQL_TRIGGERS = [
   "expert_verification_decisions_immutable",
   "expert_verification_decisions_no_delete",
   "expert_verification_decisions_source",
+  "fg_lead_manager_on_capture",
+  "fg_sale_notice_on_capture",
   "human_escalations_append_only",
   "human_escalations_transition_integrity",
   "lm_deferred_settlement_processed",
@@ -694,6 +716,9 @@ const HAND_SQL_VIEWS = [
   "early_bird_deferred_effective_coverages",
   "early_bird_deferred_onboarded",
   "early_bird_effective_coverages",
+  "focus_group_outstanding_commissions",
+  "focus_group_pending_installments",
+  "focus_group_sales_commissions",
   "hashtags_taxonomy",
   "lm_commission_positions",
   "lm_verified_commission_sources",
@@ -765,7 +790,7 @@ describe("migration history integrity", () => {
         .filter((entry) => existsSync(snapshotPath(entry.idx)))
         .map((entry) => entry.idx),
     );
-    expect(newest).toBe(97);
+    expect(newest).toBe(98);
     expect(newest).toBeLessThanOrEqual(
       Math.max(...journal.entries.map((entry) => entry.idx)),
     );
@@ -904,8 +929,8 @@ describe("migration history integrity", () => {
       { tables: declared.size, onlyDeclared, onlyMigrated },
       "every pgTable must be created by a migration and every migrated table must be declared",
     ).toEqual({ tables: migrated.size, onlyDeclared: [], onlyMigrated: [] });
-    // Migration 0097 adds the independently verified refund timestamps.
-    expect(declared.size).toBe(293);
+    // Migration 0098 adds twelve focus-group tables.
+    expect(declared.size).toBe(305);
   });
 });
 
@@ -1061,5 +1086,31 @@ it("binds the commission hold and provider clock to the full 0097 replay", () =>
   expect(
     snapshot.tables["public.lm_provider_refund_times"].columns
       .provider_refund_id.primaryKey,
+  ).toBe(true);
+});
+
+it("binds the focus group catalogue to its SQL and preceding snapshot", () => {
+  const read = (path: string) =>
+    JSON.parse(readFileSync(`${MIGRATIONS}/${path}`, "utf8"));
+  const sha = (path: string) =>
+    createHash("sha256")
+      .update(readFileSync(`${MIGRATIONS}/${path}`))
+      .digest("hex");
+  const snapshot = read("meta/0098_snapshot.json");
+  const manifest = read("state/0098_manifest.json");
+  expect(manifest.migrations.slice(0, -1)).toEqual(
+    read("state/0097_manifest.json").migrations,
+  );
+  expect(manifest.migrations.at(-1)).toEqual({
+    idx: 98,
+    tag: "0098_focus_group_sales_manager",
+    sha256: sha("0098_focus_group_sales_manager.sql"),
+  });
+  expect(manifest.snapshotSha256).toBe(sha("meta/0098_snapshot.json"));
+  expect(manifest.sqlObjectsSha256).toBe(sha("state/0098_sql_objects.json"));
+  expect(snapshot.prevId).toBe(read("meta/0097_snapshot.json").id);
+  expect(
+    snapshot.tables["public.focus_group_sale_notices"].columns.intent_id
+      .primaryKey,
   ).toBe(true);
 });

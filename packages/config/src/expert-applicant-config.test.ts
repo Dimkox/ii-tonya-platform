@@ -129,3 +129,13 @@ it("enables the LM branch only with an explicit switch and an optional HTTPS con
     }),
   ).toThrow();
 });
+it("requires explicit boolean configuration for the focus group", () => {
+  expect(loadEnv(enabled).expertApplicant?.focusGroupEnabled).toBeUndefined();
+  expect(
+    loadEnv({ ...enabled, FOCUS_GROUP_ENABLED: "true" }).expertApplicant
+      ?.focusGroupEnabled,
+  ).toBe(true);
+  expect(() => loadEnv({ ...enabled, FOCUS_GROUP_ENABLED: "yes" })).toThrow(
+    "focus_group_configuration_invalid",
+  );
+});

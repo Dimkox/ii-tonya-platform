@@ -435,3 +435,7 @@ export {
   PaymentsPilotRefusedError,
   type PaymentsPilotPolicy,
 } from "./yookassa/payments-pilot.js";
+export {
+  createFocusGroupCheckout,
+  reconcileFocusGroupPayment,
+} from "./yookassa/focus-group-payment.js";
