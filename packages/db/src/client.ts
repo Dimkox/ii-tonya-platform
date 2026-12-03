@@ -42,13 +42,24 @@ export async function migrateDb(
     const applied = await db.execute<{ hash: string; created_at: string }>(sql`
       select hash, created_at::text from drizzle.__drizzle_migrations order by id
     `);
+    const focusGroup = applied.rows[98];
+    const hasReviewedFocusGroup =
+      presence.rows[0]?.existing &&
+      expected.length === 98 &&
+      applied.rows.length === 99 &&
+      focusGroup?.hash ===
+        "af47f8adaceadfb59c09880defac7064feb5a29aec2648a35a5c49551cdf5262" &&
+      focusGroup.created_at === "1793152800029";
+    const prefix = hasReviewedFocusGroup
+      ? applied.rows.slice(0, -1)
+      : applied.rows;
     // Both branches used indexes 0039–0041 for different SQL. Timestamp-only
     // Drizzle replay would skip required migrations on the old main lineage.
     // Require an exact prefix of the deployed RC history before touching SQL;
     // an operator must reconcile any other history separately.
     if (
       (presence.rows[0]?.existing && applied.rows.length === 0) ||
-      applied.rows.some((row, index) => {
+      prefix.some((row, index) => {
         const migration = expected[index];
         return (
           !migration ||
@@ -58,6 +69,8 @@ export async function migrateDb(
       })
     )
       throw new Error("migration_history_reconciliation_required");
+    // Leave the reviewed focus-group schema in place when rolling back the application.
+    if (hasReviewedFocusGroup) return;
   }
   await migrate(db, { migrationsFolder });
 }

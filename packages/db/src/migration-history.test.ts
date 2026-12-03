@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { migrateDb, type DrizzleDb } from "./client.js";
+import {
+  defaultMigrationsFolder,
+  migrateDb,
+  type DrizzleDb,
+} from "./client.js";
 
 const { migrate, readMigrationFiles } = vi.hoisted(() => ({
   migrate: vi.fn(),
@@ -29,6 +33,52 @@ beforeEach(() => {
 });
 
 describe("migration history reconciliation fence", () => {
+  it("can resume after the reviewed focus-group migration without running migrations", async () => {
+    const migrator = await vi.importActual<
+      typeof import("drizzle-orm/migrator")
+    >("drizzle-orm/migrator");
+    const bundled = migrator.readMigrationFiles({
+      migrationsFolder: defaultMigrationsFolder,
+    });
+    expect(bundled).toHaveLength(98);
+    readMigrationFiles.mockReturnValue(bundled);
+    const prefix = bundled.map((migration) => ({
+      hash: migration.hash,
+      created_at: String(migration.folderMillis),
+    }));
+    const focusGroup = {
+      hash: "af47f8adaceadfb59c09880defac7064feb5a29aec2648a35a5c49551cdf5262",
+      created_at: "1793152800029",
+    };
+    const accepted = [...prefix, focusGroup];
+    await migrateDb(database(true, true, accepted).db, defaultMigrationsFolder);
+    expect(migrate).not.toHaveBeenCalled();
+
+    for (const invalid of [
+      [...prefix, { ...focusGroup, hash: "unexpected" }],
+      [
+        ...prefix,
+        {
+          ...focusGroup,
+          hash: "8c7918c3c7a0efe3d32de29551098712a6b6cfdb55395fb4e24331a6e491d0bc",
+        },
+      ],
+      [...prefix, { ...focusGroup, created_at: "1793152800030" }],
+      [prefix[1]!, ...accepted.slice(1)],
+      [{ ...prefix[0]!, created_at: "0" }, ...accepted.slice(1)],
+      [...prefix.slice(0, -1), focusGroup],
+      [...accepted, focusGroup],
+    ]) {
+      await expect(
+        migrateDb(database(true, true, invalid).db, defaultMigrationsFolder),
+      ).rejects.toThrow("migration_history_reconciliation_required");
+    }
+    await expect(
+      migrateDb(database(true, false, accepted).db, defaultMigrationsFolder),
+    ).rejects.toThrow("migration_history_reconciliation_required");
+    expect(migrate).not.toHaveBeenCalled();
+  });
+
   it("allows a fresh database and a compatible tip prefix", async () => {
     await migrateDb(database(false, false).db, "migrations");
     await migrateDb(database(true, true).db, "migrations");
