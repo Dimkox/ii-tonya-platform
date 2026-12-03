@@ -1,6 +1,13 @@
-import { createPaymentsPilotServerOptions } from "./payments-pilot.js";
+import {
+  createPaymentsPilotServerOptions,
+  PaymentsPilotStatus,
+} from "./payments-pilot.js";
 import type { RuntimeConfig } from "@ii-tonya/config";
-import { PostgresWebhookInboxRepository, type DrizzleDb } from "@ii-tonya/db";
+import {
+  PostgresPaymentsPilotLedger,
+  PostgresWebhookInboxRepository,
+  type DrizzleDb,
+} from "@ii-tonya/db";
 import { createYooKassaClient } from "@ii-tonya/integrations";
 import type { YooKassaWebhookDependencies } from "./routes/yookassa-webhook.js";
 import { effectivePeerAddress } from "./yookassa-peer.js";
@@ -28,8 +35,13 @@ export function createFocusGroupPaymentOptions(
     secretKey,
     maxPaymentAmountMinor: 4800000n,
   });
+  const priorPilot = new PaymentsPilotStatus(
+    client,
+    new PostgresPaymentsPilotLedger(db),
+  );
   const yookassaWebhook: Omit<YooKassaWebhookDependencies, "onboarding"> = {
     effectivePeerAddress,
+    pilot: { handle: (event) => priorPilot.handleNotification(event) },
     inbox: new PostgresWebhookInboxRepository(db),
     verify: async () => null,
     deliver: async () => {

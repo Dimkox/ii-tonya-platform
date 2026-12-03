@@ -161,3 +161,37 @@ describe("validate-runtime-env payments pilot (SCRUM-518)", () => {
     expect(result.stderr).toContain("at most once");
   });
 });
+
+it("admits explicitly enabled focus-group checkout only outside the guarded pilot", () => {
+  const fullPrice = {
+    ...pilot,
+    FOCUS_GROUP_ENABLED: "true",
+    FOCUS_GROUP_CHECKOUT_ENABLED: "true",
+    EXPERT_APPLICANT_ENABLED: "true",
+    PAYMENTS_PILOT_ALLOWLIST: undefined,
+    PAYMENTS_PILOT_MAX_AMOUNT_RUB: undefined,
+  };
+  expect(validate(fullPrice).status).toBe(0);
+  expect(
+    validate({
+      ...pilot,
+      FOCUS_GROUP_ENABLED: "true",
+      FOCUS_GROUP_CHECKOUT_ENABLED: "true",
+      EXPERT_APPLICANT_ENABLED: "true",
+    }).status,
+  ).not.toBe(0);
+  expect(
+    validate({ ...fullPrice, FOCUS_GROUP_ENABLED: "false" }).status,
+  ).not.toBe(0);
+  expect(
+    validate({ ...fullPrice, FOCUS_GROUP_CHECKOUT_ENABLED: "false" }).status,
+  ).not.toBe(0);
+  expect(
+    validate({
+      ...fullPrice,
+      PAYMENTS_ENABLED: "false",
+      PAYMENT_PROVIDER: "disabled",
+      YOOKASSA_ENABLED: "false",
+    }).status,
+  ).not.toBe(0);
+});

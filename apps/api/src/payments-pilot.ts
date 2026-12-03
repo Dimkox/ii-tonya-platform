@@ -47,11 +47,58 @@ export interface PaymentsPilotCheckoutResult {
   readonly amountMinor: bigint;
 }
 
+/** Reconciles existing pilot ledger rows without checkout authority. */
+export class PaymentsPilotStatus {
+  constructor(
+    private readonly statusClient: Pick<YooKassaClient, "getPayment">,
+    private readonly statusLedger: Pick<
+      PaymentsPilotLedger,
+      "find" | "recordStatus"
+    >,
+  ) {}
+  /** Re-reads the provider object and stores its status; null when not a pilot payment. */
+  async refresh(
+    paymentId: string,
+    principalId?: string,
+  ): Promise<PaymentsPilotRecord | null> {
+    const record = await this.statusLedger.find(paymentId);
+    if (record === null) return null;
+    if (principalId !== undefined && record.principalId !== principalId)
+      return null;
+    const payment = await this.statusClient.getPayment(paymentId);
+    if (
+      payment.id !== paymentId ||
+      payment.metadata?.purpose !== PAYMENTS_PILOT_PURPOSE ||
+      payment.amount.value !== formatRubMinor(record.amountMinor) ||
+      payment.amount.currency !== "RUB"
+    )
+      throw new Error("payments_pilot_provider_mismatch");
+    await this.statusLedger.recordStatus({
+      providerPaymentId: paymentId,
+      principalId: record.principalId,
+      status: payment.status,
+    });
+    const current = await this.statusLedger.find(paymentId);
+    return current === null ? null : current;
+  }
+
+  /** Webhook hook: "absent" lets other handlers decide; "complete" means stored. */
+  async handleNotification(
+    notification: YooKassaNotification,
+  ): Promise<"absent" | "complete"> {
+    if (notification.event === "refund.succeeded") return "absent";
+    return (await this.refresh(notification.object.id)) === null
+      ? "absent"
+      : "complete";
+  }
+}
+
 /** Minimal live-shop pilot: one allow-listed principal, a capped amount, and a
  * provider-verified status ledger. Every status comes from a fresh getPayment. */
-export class PaymentsPilotService {
+export class PaymentsPilotService extends PaymentsPilotStatus {
   private readonly newKey: () => string;
   constructor(private readonly deps: PaymentsPilotServiceDependencies) {
+    super(deps.client, deps.ledger);
     this.newKey = deps.newIdempotencyKey ?? randomUUID;
   }
 
@@ -100,42 +147,6 @@ export class PaymentsPilotService {
       confirmationUrl: payment.confirmation.url,
       amountMinor,
     };
-  }
-
-  /** Re-reads the provider object and stores its status; null when not a pilot payment. */
-  async refresh(
-    paymentId: string,
-    principalId?: string,
-  ): Promise<PaymentsPilotRecord | null> {
-    const record = await this.deps.ledger.find(paymentId);
-    if (record === null) return null;
-    if (principalId !== undefined && record.principalId !== principalId)
-      return null;
-    const payment = await this.deps.client.getPayment(paymentId);
-    if (
-      payment.id !== paymentId ||
-      payment.metadata?.purpose !== PAYMENTS_PILOT_PURPOSE ||
-      payment.amount.value !== formatRubMinor(record.amountMinor) ||
-      payment.amount.currency !== "RUB"
-    )
-      throw new Error("payments_pilot_provider_mismatch");
-    await this.deps.ledger.recordStatus({
-      providerPaymentId: paymentId,
-      principalId: record.principalId,
-      status: payment.status,
-    });
-    const current = await this.deps.ledger.find(paymentId);
-    return current === null ? null : current;
-  }
-
-  /** Webhook hook: "absent" lets other handlers decide; "complete" means stored. */
-  async handleNotification(
-    notification: YooKassaNotification,
-  ): Promise<"absent" | "complete"> {
-    if (notification.event === "refund.succeeded") return "absent";
-    return (await this.refresh(notification.object.id)) === null
-      ? "absent"
-      : "complete";
   }
 }
 
