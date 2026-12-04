@@ -1,6 +1,10 @@
+import {
+  closeBrowserFixture,
+  watchBrowserClose,
+} from "./browser-fixture.testkit.js";
 import { beforeAll, afterAll, expect, it } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer, type ViteDevServer } from "vite";
@@ -143,9 +147,9 @@ try{
  document.body.dataset.result='PASS';
 }catch(e){document.body.dataset.result='FAIL:'+e.message;}
 `;
+let closed: Promise<void> | undefined;
 let server: ViteDevServer,
   chrome: ChildProcess,
-  chromeClosed: Promise<void> | undefined,
   directory: string,
   socket: WebSocket,
   origin: string,
@@ -217,9 +221,7 @@ beforeAll(async () => {
     ],
     { stdio: ["ignore", "ignore", "pipe"] },
   );
-  chromeClosed = new Promise((resolve) => {
-    chrome.once("close", () => resolve());
-  });
+  closed = watchBrowserClose(chrome);
   const endpoint = await new Promise<string>((resolve, reject) => {
     const timer = setTimeout(
       () => reject(Error("chrome_start_timeout")),
@@ -252,36 +254,14 @@ beforeAll(async () => {
   });
 });
 afterAll(async () => {
-  try {
-    if (chromeClosed) {
-      const forceStop = setTimeout(() => {
-        if (chrome.exitCode === null && chrome.signalCode === null)
-          chrome.kill("SIGKILL");
-      }, 1500);
-      try {
-        if (socket?.readyState === WebSocket.OPEN) {
-          socket.send(
-            JSON.stringify({ id: ++sequence, method: "Browser.close" }),
-          );
-        } else if (chrome.exitCode === null && chrome.signalCode === null) {
-          chrome.kill("SIGTERM");
-        }
-        await chromeClosed;
-      } finally {
-        clearTimeout(forceStop);
-      }
-    }
-  } finally {
-    socket?.close();
-    await server?.close();
-    if (directory)
-      await rm(directory, {
-        recursive: true,
-        force: true,
-        maxRetries: 5,
-        retryDelay: 100,
-      });
-  }
+  await closeBrowserFixture(
+    chrome,
+    closed,
+    socket,
+    server,
+    directory,
+    ++sequence,
+  );
 });
 it.each([
   "retry-capture",
