@@ -43,15 +43,20 @@ export async function migrateDb(
       select hash, created_at::text from drizzle.__drizzle_migrations order by id
     `);
     const focusGroup = applied.rows[98];
+    const consultations = applied.rows[99];
     const hasReviewedFocusGroup =
       presence.rows[0]?.existing &&
       expected.length === 98 &&
-      applied.rows.length === 99 &&
       focusGroup?.hash ===
         "af47f8adaceadfb59c09880defac7064feb5a29aec2648a35a5c49551cdf5262" &&
-      focusGroup.created_at === "1793152800029";
+      focusGroup.created_at === "1793152800029" &&
+      (applied.rows.length === 99 ||
+        (applied.rows.length === 100 &&
+          consultations?.hash ===
+            "101a82d95e30b5b332f27ed23a2edab913a3b2081bca559916f0d5c826c92790" &&
+          consultations.created_at === "1793152800030"));
     const prefix = hasReviewedFocusGroup
-      ? applied.rows.slice(0, -1)
+      ? applied.rows.slice(0, expected.length)
       : applied.rows;
     // Both branches used indexes 0039–0041 for different SQL. Timestamp-only
     // Drizzle replay would skip required migrations on the old main lineage.

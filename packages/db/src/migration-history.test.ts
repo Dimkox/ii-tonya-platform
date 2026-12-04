@@ -33,7 +33,7 @@ beforeEach(() => {
 });
 
 describe("migration history reconciliation fence", () => {
-  it("can resume after the reviewed focus-group migration without running migrations", async () => {
+  it("accepts only the two reviewed focus-group migration prefixes on rollback", async () => {
     const migrator = await vi.importActual<
       typeof import("drizzle-orm/migrator")
     >("drizzle-orm/migrator");
@@ -50,8 +50,25 @@ describe("migration history reconciliation fence", () => {
       hash: "af47f8adaceadfb59c09880defac7064feb5a29aec2648a35a5c49551cdf5262",
       created_at: "1793152800029",
     };
+    const consultations = {
+      hash: "101a82d95e30b5b332f27ed23a2edab913a3b2081bca559916f0d5c826c92790",
+      created_at: "1793152800030",
+    };
     const accepted = [...prefix, focusGroup];
-    await migrateDb(database(true, true, accepted).db, defaultMigrationsFolder);
+    const withConsultations = [...accepted, consultations];
+    await migrateDb(database(true, true, prefix).db, defaultMigrationsFolder);
+    expect(migrate).toHaveBeenCalledTimes(1);
+    migrate.mockClear();
+
+    for (const history of [accepted, withConsultations]) {
+      await migrateDb(
+        database(true, true, history).db,
+        defaultMigrationsFolder,
+      );
+      await expect(
+        migrateDb(database(true, false, history).db, defaultMigrationsFolder),
+      ).rejects.toThrow("migration_history_reconciliation_required");
+    }
     expect(migrate).not.toHaveBeenCalled();
 
     for (const invalid of [
@@ -68,14 +85,18 @@ describe("migration history reconciliation fence", () => {
       [{ ...prefix[0]!, created_at: "0" }, ...accepted.slice(1)],
       [...prefix.slice(0, -1), focusGroup],
       [...accepted, focusGroup],
+      [...prefix, consultations],
+      [...prefix, consultations, focusGroup],
+      [...accepted, { ...consultations, hash: "unexpected" }],
+      [...accepted, { ...consultations, created_at: focusGroup.created_at }],
+      [...prefix, { ...focusGroup, hash: "unexpected" }, consultations],
+      [prefix[1]!, ...withConsultations.slice(1)],
+      [...withConsultations, consultations],
     ]) {
       await expect(
         migrateDb(database(true, true, invalid).db, defaultMigrationsFolder),
       ).rejects.toThrow("migration_history_reconciliation_required");
     }
-    await expect(
-      migrateDb(database(true, false, accepted).db, defaultMigrationsFolder),
-    ).rejects.toThrow("migration_history_reconciliation_required");
     expect(migrate).not.toHaveBeenCalled();
   });
 
