@@ -628,6 +628,24 @@ export class PostgresExpertPromoRepository {
       ).rows;
       let existing = mapped[0];
       if (
+        mapped.length === 1 &&
+        existing?.active &&
+        existing.status === "blocked" &&
+        existing.botKey === input.botKey &&
+        existing.chatId === input.chatId
+      ) {
+        const denied = await tx.execute(sql`
+          select 1 from expert_promo_enrollments en
+          join consent_states cs on cs.user_id=en.user_id and cs.purpose='client_messaging' and cs.decision='denied'
+          join consents c on c.id=cs.last_decision_id and c.user_id=en.user_id and c.consent_type=cs.purpose
+            and c.presentation_id=en.presentation_id and c.decision='denied' and c.channel='telegram'
+          where en.user_id=${existing.userId}::uuid and en.channel_identity_id=${existing.id}::uuid
+            and en.bot_id=${input.botId} and en.status='denied'
+        `);
+        if (denied.rows.length === 1)
+          return { kind: "consent_denied" as const };
+      }
+      if (
         mapped.length > 1 ||
         (existing &&
           (existing.botKey !== input.botKey ||
@@ -778,6 +796,13 @@ export class PostgresExpertPromoRepository {
           if (row.status !== decision) fail("promo_idempotency_conflict");
           return { kind: decision, replay: true };
         }
+        // A second tap carries a new update ID but the same consumed presentation.
+        if (
+          decision === "denied" &&
+          row.status === "denied" &&
+          row.mappingStatus === "blocked"
+        )
+          return { kind: "denied" as const, replay: true };
         if (
           row.status !== "pending" ||
           row.mappingStatus !== "unresolved" ||

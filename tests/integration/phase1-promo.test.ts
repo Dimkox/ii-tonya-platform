@@ -513,33 +513,82 @@ describe("Phase1 applicant promo PostgreSQL authority", () => {
       "promo_identity_unavailable",
     );
   });
-  it("acknowledges a denied consent replay without reopening its blocked mapping", async () => {
-    const unknown = {
-      botKey: "promo-denied",
-      botId: "717171",
-      telegramUserId: String(++sequence),
-      chatId: String(sequence),
-    };
-    const presented = await repo.beginEnrollment(command(unknown));
-    if (presented.kind !== "consent_required")
-      throw new Error("fixture_document_missing");
-    const deny = {
-      ...command(unknown),
-      token: presented.token,
-      decision: "denied" as const,
-    };
-    expect(await repo.completeEnrollment(deny)).toEqual({
-      kind: "denied",
-      replay: false,
-    });
-    expect(await repo.completeEnrollment(deny)).toEqual({
-      kind: "denied",
-      replay: true,
-    });
-    await expect(repo.register(command(unknown))).rejects.toThrow(
-      "promo_identity_unavailable",
-    );
-  });
+  it.each([false, true])(
+    "acknowledges a denied consent replay without reopening its blocked mapping (referral: %s)",
+    async (withReferral) => {
+      const owner = await identity();
+      const refCode = (await repo.register(command(owner))).refCode;
+      const unknown = {
+        botKey: "promo-denied",
+        botId: "717171",
+        telegramUserId: String(++sequence),
+        chatId: String(sequence),
+      };
+      const presented = await repo.beginEnrollment(
+        command(unknown, withReferral ? refCode : undefined),
+      );
+      if (presented.kind !== "consent_required")
+        throw new Error("fixture_document_missing");
+      const deny = {
+        ...command(unknown),
+        token: presented.token,
+        decision: "denied" as const,
+      };
+      expect(await repo.completeEnrollment(deny)).toEqual({
+        kind: "denied",
+        replay: false,
+      });
+      expect(await repo.completeEnrollment(deny)).toEqual({
+        kind: "denied",
+        replay: true,
+      });
+      expect(
+        await repo.completeEnrollment({
+          ...command(unknown),
+          token: presented.token,
+          decision: "denied",
+        }),
+      ).toEqual({ kind: "denied", replay: true });
+      await expect(
+        repo.completeEnrollment({
+          ...command(unknown),
+          token: presented.token,
+          decision: "granted",
+        }),
+      ).rejects.toThrow("promo_consent_unavailable");
+      expect(await repo.beginEnrollment(command(unknown))).toEqual({
+        kind: "consent_denied",
+      });
+      await expect(
+        repo.beginEnrollment(command({ ...unknown, botId: "999" })),
+      ).rejects.toThrow("promo_identity_unavailable");
+      expect(await repo.resolve(unknown)).toBeNull();
+      const evidence = await database.db.execute(sql`
+      select ci.status,
+        (select count(*)::int from consents where user_id=ci.user_id and decision='denied') as denials,
+        (select count(*)::int from consents where user_id=ci.user_id and decision='granted') as grants,
+        (select count(*)::int from expert_promo_registrations where user_id=ci.user_id) as registrations,
+        (select count(*)::int from expert_promo_guide_work where user_id=ci.user_id) as guides,
+        (select count(*)::int from expert_promo_funnel_state where user_id=ci.user_id) as subscriptions
+      from channel_identities ci where ci.bot_key=${unknown.botKey} and ci.external_id=${unknown.telegramUserId}`);
+      expect(evidence.rows).toEqual([
+        {
+          status: "blocked",
+          denials: 1,
+          grants: 0,
+          registrations: 0,
+          guides: 0,
+          subscriptions: 0,
+        },
+      ]);
+      expect(await repo.register(command(owner))).toMatchObject({
+        referralCount: 0,
+      });
+      await expect(repo.register(command(unknown))).rejects.toThrow(
+        "promo_identity_unavailable",
+      );
+    },
+  );
   it("retains the first candidate while legal content is absent and refreshes an expired pending window", async () => {
     const empty = await startExpertReferralTestDatabase();
     const emptyRepo = new PostgresExpertPromoRepository(empty.db, {

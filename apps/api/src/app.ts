@@ -100,6 +100,10 @@ import {
 } from "./routes/expert-referral.js";
 import { healthRoutes, type ReadinessProbe } from "./routes/health.js";
 import {
+  publicConsentDocumentRoutes,
+  type PublicConsentDocumentReader,
+} from "./routes/public-consent-document.js";
+import {
   selartiWebhookRoutes,
   type WebhookInbox,
 } from "./routes/selarti-webhook.js";
@@ -149,6 +153,7 @@ type ClientSessionRevocation = {
   ): Promise<{ readonly kind: "revoked" } | { readonly kind: "denied" }>;
 };
 export interface AppDependencies {
+  publicConsentDocument?: PublicConsentDocumentReader;
   lmStaff?: LmStaffCapability;
   lmCards?: LmCards;
   lmNotificationDrain?: () => Promise<void>;
@@ -566,6 +571,11 @@ export async function buildApp(
     app.decorate("expertCodeKeyring", deps.expertCodeKeyring);
   }
   await app.register(healthRoutes, { readiness: deps.readiness });
+  if (deps.publicConsentDocument !== undefined) {
+    await app.register(publicConsentDocumentRoutes, {
+      read: deps.publicConsentDocument,
+    });
+  }
   await app.register(publicClientCatalogRoutes, {
     ...(deps.publicCatalog === undefined
       ? {}
@@ -1008,6 +1018,7 @@ export async function buildTestApp(
     yookassaWebhook?: YooKassaWebhookDependencies;
     clientCatalogService?: ClientCatalogService;
     publicCatalog?: PublicCatalogRead;
+    publicConsentDocument?: PublicConsentDocumentReader;
     publicCatalogLoadState?: PublicCatalogLoadState;
     clientSessionService?: ClientSessionService;
     clientAccountPackages?: ClientAccountPackagesRepository;
@@ -1159,6 +1170,9 @@ export async function buildTestApp(
     ...(options.publicCatalog === undefined
       ? {}
       : { publicCatalog: options.publicCatalog }),
+    ...(options.publicConsentDocument === undefined
+      ? {}
+      : { publicConsentDocument: options.publicConsentDocument }),
     publicCatalogLoadState: options.publicCatalogLoadState ?? {
       limiter: createWindowedRateLimiter(),
       inFlight: 0,

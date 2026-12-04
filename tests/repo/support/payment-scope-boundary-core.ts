@@ -965,7 +965,7 @@ const approvedAutomationArtifactHashes = new Map([
   ],
   [
     "apps/api/src/server.ts",
-    "fa68c778934e719e9eda77a02cb91b8113626e7c157cb1c3f0bfbc9b100a00cf",
+    "04ce9bc5ad7b00acc1104c2cb91ad3429f716a83419b77ca38060299d2162f9d",
   ],
 
   [
@@ -1076,7 +1076,7 @@ const approvedAutomationArtifactHashes = new Map([
   ],
   [
     "engineering/opengrep-reviewed-observations.json",
-    "04dcd2cddf9b61e233da63a5def43465c308045e665fce1d94d04a6ee70c7099",
+    "244bfb15a05dc1800a66fc222250423c3f3f2c4babb1d3c1a3ffd7e6da2053ab",
   ],
 
   [

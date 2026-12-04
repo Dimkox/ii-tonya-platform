@@ -2,13 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderWaitlistInvite, waitlistV4Text } from "./waitlist-funnel-v4.js";
 
 describe("waitlist v4 content", () => {
-  it("offers the known channel and renders both approved templates", () => {
-    expect(
-      waitlistV4Text.welcome("https://t.me/ii_tonya_experts_promo"),
-    ).toContain("https://ii-tonya.ru/privacy");
-    expect(
-      waitlistV4Text.welcome("https://t.me/ii_tonya_experts_promo"),
-    ).toContain("https://t.me/ii_tonya_experts_promo");
+  it("keeps the approved channel in both invitation templates", () => {
     for (const variant of [1, 2] as const) {
       const text = renderWaitlistInvite(
         variant,

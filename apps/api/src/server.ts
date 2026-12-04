@@ -149,6 +149,7 @@ import {
   shutdownTelemetry,
 } from "@ii-tonya/observability";
 import { buildApp, type AppDependencies } from "./app.js";
+import { createPublicConsentDocumentReader } from "./routes/public-consent-document.js";
 import { createBookingCallbackService } from "./booking-callback-service.js";
 import { createBookingCallbackAck } from "./booking-callback-ack.js";
 import { createTelegramClientProofVerifier } from "./telegram-client-proof.js";
@@ -962,6 +963,7 @@ export const createDefaultLifecycle = (
             }
           : {}),
       }),
+      publicConsentDocument: createPublicConsentDocumentReader(db),
       publicCatalog: {
         listPublicServices: (input) =>
           db.transaction(async (tx) => {

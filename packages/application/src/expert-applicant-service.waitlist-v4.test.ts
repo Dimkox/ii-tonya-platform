@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
   createExpertApplicantService,
@@ -13,6 +14,15 @@ const base = {
   telegramUserId: "456",
   chatId: "456",
   updateId: 1,
+};
+const approvalBody = "Я соглашаюсь получать сообщения проекта.";
+const approvedDocument = {
+  id: "1",
+  documentKey: "consent.client_messaging",
+  version: 2,
+  textSha256: createHash("sha256").update(approvalBody).digest("hex"),
+  title: "Согласие на информационные сообщения",
+  body: approvalBody,
 };
 const registration = {
   userId: "u",
@@ -33,14 +43,7 @@ const setup = (options: { guide?: boolean } = {}) => {
         kind: "consent_required" as const,
         token: CONSENT_TOKEN,
         policyVersion: "1",
-        document: {
-          id: "1",
-          documentKey: "privacy",
-          version: 1,
-          textSha256: "x",
-          title: "Политика",
-          body: "Текст",
-        },
+        document: approvedDocument,
       }),
     ),
     completeEnrollment: vi.fn(
@@ -254,25 +257,67 @@ describe("waitlist v4 applicant flow", () => {
       expect(f.repository.register).not.toHaveBeenCalled();
     },
   );
-  it("shows consent and channel at start, then asks for an incoming code", async () => {
-    const f = setup();
-    const start = await f.service.handle({ ...base, text: "/start" });
-    expect(start.status).toBe("handled");
-    if (start.status !== "handled") return;
-    expect(start.text).toContain("Согласен(на), поехали");
-    expect(start.text).toContain("https://ii-tonya.ru/privacy");
-    expect(JSON.stringify(start.replyMarkup)).toContain(
-      "ii_tonya_experts_promo",
-    );
-    const consent = await f.service.handle({
-      ...base,
-      text: `/consent ${CONSENT_TOKEN} granted`,
-    });
-    expect(consent.status).toBe("handled");
-    if (consent.status !== "handled") return;
-    expect(consent.text).toContain("есть промокод");
-    expect(f.repository.register).not.toHaveBeenCalled();
-  });
+  it.each(["/start", "/start REF_0123456789AB", "REF_0123456789AB"])(
+    "shows two choice buttons and document links on entry and repeated entry: %s",
+    async (entry) => {
+      const f = setup();
+      for (const updateId of [1, 2]) {
+        const first = await f.service.handle({
+          ...base,
+          updateId,
+          text: entry,
+        });
+        expect(first.status).toBe("handled");
+        if (first.status !== "handled") return;
+        expect(first.text).toBe(
+          "Привет! 👋 Ознакомьтесь с документами и выберите, согласны ли вы получать сообщения от «ии-Тони».\n\nПолитика конфиденциальности\nСогласие на информационные сообщения",
+        );
+        expect(
+          first.entities?.map((entity) => [
+            first.text.slice(entity.offset, entity.offset + entity.length),
+            entity.type,
+            entity.url,
+          ]),
+        ).toEqual([
+          [
+            "Политика конфиденциальности",
+            "text_link",
+            "https://ii-tonya.ru/privacy",
+          ],
+          [
+            "Согласие на информационные сообщения",
+            "text_link",
+            "https://ii-tonya.ru/v1/public/consent/client-messaging/v2/" +
+              approvedDocument.textSha256,
+          ],
+        ]);
+        expect(first.replyMarkup).toEqual({
+          inline_keyboard: [
+            [
+              {
+                text: "Согласен(на), поехали",
+                callback_data: "wl:consent:" + CONSENT_TOKEN,
+              },
+            ],
+            [
+              {
+                text: "Не согласен",
+                callback_data: "wl:decline:" + CONSENT_TOKEN,
+              },
+            ],
+          ],
+        });
+      }
+      const consent = await f.service.handle({
+        ...base,
+        text: `/consent ${CONSENT_TOKEN} granted`,
+      });
+      expect(consent.status).toBe("handled");
+      if (consent.status !== "handled") return;
+      expect(consent.text).toContain("есть промокод");
+      expect(f.repository.register).not.toHaveBeenCalled();
+    },
+  );
   it("keeps the no-code button on the registered participant path", async () => {
     const f = setup();
     f.repository.beginEnrollment.mockResolvedValueOnce({ kind: "ready" });
@@ -356,7 +401,7 @@ describe("waitlist v4 applicant flow", () => {
     expect(chosen.text).toContain("REF_0123456789AB");
     expect(chosen.text).toContain("ii_tonya_experts_promo");
   });
-  it("shows an intact Russian consent and does not append a question-mark body", async () => {
+  it("links only the intact bytes of the presented document and suppresses a damaged notice", async () => {
     const f = setup();
     const russian =
       "Согласие на обработку персональных данных для информирования о проекте ии-Тоня.";
@@ -366,9 +411,9 @@ describe("waitlist v4 applicant flow", () => {
       policyVersion: "1",
       document: {
         id: "1",
-        documentKey: "privacy",
-        version: 1,
-        textSha256: "x",
+        documentKey: "consent.client_messaging",
+        version: 3,
+        textSha256: createHash("sha256").update(russian).digest("hex"),
         title: "Согласие",
         body: russian,
       },
@@ -376,7 +421,11 @@ describe("waitlist v4 applicant flow", () => {
     const start = await f.service.handle({ ...base, text: "/start" });
     expect(start.status).toBe("handled");
     if (start.status !== "handled") return;
-    expect(start.text).toContain(russian);
+    expect(start.text).not.toContain(russian);
+    expect(start.entities?.at(-1)?.url).toBe(
+      "https://ii-tonya.ru/v1/public/consent/client-messaging/v3/" +
+        createHash("sha256").update(russian).digest("hex"),
+    );
     expect(start.text).not.toContain("???");
     const corrupted = `${"?".repeat(529)}${"й".repeat(221)}`;
     f.repository.beginEnrollment.mockResolvedValueOnce({
@@ -402,6 +451,42 @@ describe("waitlist v4 applicant flow", () => {
     expect(hidden.text).toContain("не записано");
     expect(hidden.text).not.toContain(corrupted);
     expect(hidden.replyMarkup).toEqual({ remove_keyboard: true });
+  });
+  it.each([
+    { documentKey: "consent.other" },
+    { version: 0 },
+    { textSha256: "0".repeat(64) },
+  ])(
+    "withholds consent buttons when the presentation cannot identify its public document: %j",
+    async (override) => {
+      const f = setup();
+      f.repository.beginEnrollment.mockResolvedValueOnce({
+        kind: "consent_required",
+        token: CONSENT_TOKEN,
+        policyVersion: "1",
+        document: { ...approvedDocument, ...override },
+      });
+      const response = await f.service.handle({ ...base, text: "/start" });
+      expect(response).toMatchObject({
+        status: "handled",
+        replyMarkup: { remove_keyboard: true },
+      });
+      expect(response).not.toHaveProperty("entities");
+    },
+  );
+  it("acknowledges a previous refusal on a later start without retriggering enrollment", async () => {
+    const f = setup();
+    f.repository.beginEnrollment.mockResolvedValueOnce({
+      kind: "consent_denied",
+    });
+    const response = await f.service.handle({ ...base, text: "/start" });
+    expect(response).toMatchObject({
+      status: "handled",
+      text: expect.stringContaining("Регистрация остановлена"),
+      replyMarkup: { remove_keyboard: true },
+    });
+    expect(f.repository.completeEnrollment).not.toHaveBeenCalled();
+    expect(f.repository.register).not.toHaveBeenCalled();
   });
   it("accepts a consent callback, repeats the next step on replay, and recovers an expired button", async () => {
     const f = setup();
@@ -460,6 +545,40 @@ describe("waitlist v4 applicant flow", () => {
     }
     expect(f.repository.register).not.toHaveBeenCalled();
   });
+  it.each([
+    ["/start", 1],
+    ["/start REF_0123456789AB", 2],
+  ] as const)(
+    "records the same refusal for the presented token and never creates a referral or a guide: %s",
+    async (entry, index) => {
+      const f = setup({ guide: true });
+      await f.service.handle({ ...base, text: entry });
+      f.repository.completeEnrollment
+        .mockResolvedValueOnce({ kind: "denied", replay: false })
+        .mockResolvedValueOnce({ kind: "denied", replay: true });
+      const cb = {
+        ...base,
+        updateId: index + 10,
+        text: "",
+        callbackData: "wl:decline:" + CONSENT_TOKEN,
+      };
+      for (const same of [cb, cb]) {
+        const denied = await f.service.handle(same);
+        expect(denied).toMatchObject({
+          status: "handled",
+          replyMarkup: { remove_keyboard: true },
+          text: expect.stringContaining("Без согласия"),
+        });
+      }
+      expect(f.repository.completeEnrollment.mock.calls).toHaveLength(2);
+      expect(f.repository.completeEnrollment).toHaveBeenCalledWith(
+        expect.objectContaining({ token: CONSENT_TOKEN, decision: "denied" }),
+      );
+      expect(f.repository.register).not.toHaveBeenCalled();
+      expect(f.requestOfferedGuide).not.toHaveBeenCalled();
+      expect(f.repository.optOutReferral).not.toHaveBeenCalled();
+    },
+  );
   it("softly exits when consent is denied", async () => {
     const f = setup();
     f.repository.completeEnrollment.mockResolvedValueOnce({

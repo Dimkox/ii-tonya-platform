@@ -58,6 +58,7 @@ export interface ExpertApplicantRepository {
           | "ready"
           | "waiting_content"
           | "consent_pending"
+          | "consent_denied"
           | "consent_text_unavailable";
       }
     | {
@@ -117,6 +118,12 @@ export type ExpertApplicantReply =
   | {
       status: "handled";
       text: string;
+      entities?: {
+        type: "text_link";
+        offset: number;
+        length: number;
+        url: string;
+      }[];
       replyMarkup?:
         | {
             inline_keyboard: {
@@ -134,7 +141,7 @@ export type ExpertApplicantReply =
       text?: never;
     };
 const CONSENT_BUTTON_EXPIRED =
-  "Эта кнопка больше не действует. Согласие не записано. Отправьте /start — пришлём актуальный текст и новую кнопку.";
+  "Эта кнопка больше не действует. Новое согласие не записано. Отправьте /start, чтобы проверить статус регистрации.";
 const REFERRAL_CODE_REJECTED =
   "Не удалось применить промокод. Чтобы продолжить, отправьте /start.";
 const referralRejections = new Set([
@@ -144,7 +151,7 @@ const referralRejections = new Set([
   "promo_self_referral",
 ]);
 const CONSENT_TEXT_UNAVAILABLE =
-  "Текст согласия сейчас нельзя показать: сохранённая версия не проходит проверку кодировки и не используется. Согласие не записано. После публикации исправной версии отправьте /start.";
+  "Текст согласия сейчас нельзя показать: сохранённая версия не проходит проверку целостности или кодировки. Согласие не записано. После публикации исправной версии отправьте /start.";
 const pendingVerification = (): ExpertApplicantReply => ({
   status: "handled",
   text: "Ваша анкета ожидает проверки. Тарифы пока недоступны; сохранённые ответы остаются на месте.",
@@ -262,7 +269,9 @@ export function createExpertApplicantService(deps: {
             /^нет$/iu.test(input.text.trim()) &&
             (await deps.repository.hasPendingEnrollmentConsent?.(scope))
           )
-            return consentNotice(waitlistV4Text.declined);
+            return consentNotice(
+              "Без согласия мы не будем присылать вам информационные сообщения. Чтобы вернуться к выбору, отправьте /start.",
+            );
           // Telegram callbacks arrive with an empty message text. The button
           // payload is callback_data; without this copy the consent press is ignored.
           if (
@@ -272,13 +281,12 @@ export function createExpertApplicantService(deps: {
           )
             input = { ...input, text: input.callbackData };
           const channelUrl = deps.waitlistV4.channelUrl;
-          const consentCallback = /^wl:consent:([A-Za-z0-9_-]{16,128})$/u.exec(
-            input.text,
-          );
+          const consentCallback =
+            /^wl:(consent|decline):([A-Za-z0-9_-]{16,128})$/u.exec(input.text);
           if (consentCallback)
             input = {
               ...input,
-              text: `/consent ${consentCallback[1]} granted`,
+              text: `/consent ${consentCallback[2]} ${consentCallback[1] === "consent" ? "granted" : "denied"}`,
             };
           else if (input.text === "wl:first")
             input = { ...input, text: "/start" };
@@ -453,6 +461,8 @@ export function createExpertApplicantService(deps: {
                 ? "Текст согласия пока недоступен. Попробуйте отправить /start позже."
                 : "TODO: Wait for Prompt Spec",
             );
+          if (enrollment.kind === "consent_denied")
+            return consentNotice(waitlistV4Text.declined);
           if (enrollment.kind === "consent_pending")
             return { status: "duplicate" };
           if (enrollment.kind === "consent_text_unavailable")
@@ -466,10 +476,38 @@ export function createExpertApplicantService(deps: {
             )
               return consentNotice(CONSENT_TEXT_UNAVAILABLE);
             const text = `${enrollment.document.title}\n${enrollment.document.body}\nСогласиться: /consent ${enrollment.token} granted\nОтказаться: /consent ${enrollment.token} denied`;
-            if (deps.waitlistV4)
+            if (deps.waitlistV4) {
+              const { documentKey, version, textSha256, title, body } =
+                enrollment.document;
+              if (
+                documentKey !== "consent.client_messaging" ||
+                !Number.isSafeInteger(version) ||
+                version < 1 ||
+                createHash("sha256").update(body, "utf8").digest("hex") !==
+                  textSha256
+              )
+                return consentNotice(CONSENT_TEXT_UNAVAILABLE);
+              const intro = waitlistV4Text.welcome + "\n\n";
+              const privacy = "Политика конфиденциальности";
               return {
                 status: "handled",
-                text: `${waitlistV4Text.welcome(deps.waitlistV4.channelUrl, deps.waitlistV4.privacyUrl)}\n\n${enrollment.document.title}\n${enrollment.document.body}`,
+                text: intro + privacy + "\n" + title,
+                entities: [
+                  {
+                    type: "text_link",
+                    offset: intro.length,
+                    length: privacy.length,
+                    url:
+                      deps.waitlistV4.privacyUrl ??
+                      "https://ii-tonya.ru/privacy",
+                  },
+                  {
+                    type: "text_link",
+                    offset: intro.length + privacy.length + 1,
+                    length: title.length,
+                    url: `https://ii-tonya.ru/v1/public/consent/client-messaging/v${version}/${textSha256}`,
+                  },
+                ],
                 replyMarkup: {
                   inline_keyboard: [
                     [
@@ -480,13 +518,14 @@ export function createExpertApplicantService(deps: {
                     ],
                     [
                       {
-                        text: "📢 Читать новости проекта",
-                        url: deps.waitlistV4.channelUrl,
+                        text: "Не согласен",
+                        callback_data: `wl:decline:${enrollment.token}`,
                       },
                     ],
                   ],
                 },
               };
+            }
             // Preserve the complete approved notice. Never truncate legal text.
             if (text.length > 4096)
               return { status: "handled", text: "TODO: Wait for Prompt Spec" };
