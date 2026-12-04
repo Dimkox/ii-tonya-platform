@@ -1,5 +1,5 @@
 import { globSync, readFileSync } from "node:fs";
-import { isAbsolute, relative, resolve } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 /** Fail closed if a database test file is missing, duplicated, skipped or failed. */
@@ -14,6 +14,8 @@ const allowedSkips = new Set([
   "tests/integration/residency-core-stabilization.test.ts\0residency core stabilization PG17.5 extracts actual PDF and DOCX through Fastify, saves private proposal and leaves publication empty",
 ]);
 
+const repositoryPath = (path) => path.split(sep).join("/");
+
 export function databaseTestInventory(root) {
   // Match every include in vitest.config.ts, a superset of all database paths.
   const groups = [
@@ -23,7 +25,7 @@ export function databaseTestInventory(root) {
   ].map((pattern) => globSync(pattern, { cwd: root }));
   if (groups.some((group) => group.length === 0))
     throw new Error("database test inventory incomplete");
-  return groups.flat();
+  return groups.flat().map(repositoryPath);
 }
 
 export function verifyDatabaseResults(report, expectedPaths, root) {
@@ -44,9 +46,9 @@ export function verifyDatabaseResults(report, expectedPaths, root) {
     found.set(name, result);
   }
   for (const name of expected) {
+    const reportPath = repositoryPath(relative(root, name));
     const result = found.get(name);
-    if (!result)
-      throw new Error(`missing database test: ${relative(root, name)}`);
+    if (!result) throw new Error(`missing database test: ${reportPath}`);
     if (
       result.status !== "passed" ||
       !Array.isArray(result.assertionResults) ||
@@ -58,13 +60,11 @@ export function verifyDatabaseResults(report, expectedPaths, root) {
           assertion?.status !== "passed" &&
           !(
             skipStatuses.has(assertion?.status) &&
-            allowedSkips.has(`${relative(root, name)}\0${assertion.fullName}`)
+            allowedSkips.has(`${reportPath}\0${assertion.fullName}`)
           ),
       )
     )
-      throw new Error(
-        `database test not executed successfully: ${relative(root, name)}`,
-      );
+      throw new Error(`database test not executed successfully: ${reportPath}`);
   }
   return found.size;
 }
@@ -87,7 +87,7 @@ if (
     for (const assertion of result.assertionResults ?? []) {
       if (skipStatuses.has(assertion.status))
         process.stdout.write(
-          `Documented skip: ${relative(root, result.name)}: ${assertion.fullName}\n`,
+          `Documented skip: ${repositoryPath(relative(root, result.name))}: ${assertion.fullName}\n`,
         );
     }
   }

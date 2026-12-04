@@ -1197,7 +1197,7 @@ const approvedAutomationArtifactHashes = new Map([
   ],
   [
     "scripts/assert-ci-db-results.mjs",
-    "9a1c05d33df9ca2e9e9267190772f5430829b99aeea88df21886fbb246372853",
+    "96b33d86f22f1865d1921409ec5b2c252dbfe8bb8e792d4676988a33ee14aa1a",
   ],
   [
     "scripts/getzilla_ci_timeout.py",
