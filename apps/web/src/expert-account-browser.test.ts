@@ -298,11 +298,20 @@ it("Chrome renders actual account login/logout through ordinary composition and 
         });
         return;
       }
-      if (req.url !== "/expert/account") return next();
+      if (req.url === "/expert/account") {
+        res.setHeader("content-type", "text/html");
+        res.end('<div id="app"></div><script type="module" src="/src/main.ts"></script>');
+        return;
+      }
+      if (req.url === "/") {
+        res.end("retired_entry_home");
+        return;
+      }
+      if (req.url !== "/test/expert-session") return next();
       res.setHeader("content-type", "text/html; charset=utf-8");
       res.end(`<html><meta charset="utf-8"><body><div id="app"></div><script>window.Telegram={WebApp:{initData:${JSON.stringify(params.toString())}}};</script><script type="module">
     const wait=async(predicate)=>{for(let i=0;i<200;i++){if(predicate())return;await new Promise(r=>setTimeout(r,25));}throw Error('render_timeout');};
-    try{await import('/src/main.ts');await wait(()=>document.querySelector('[data-expert-login]')?.disabled===false);document.querySelector('[data-expert-login]').click();await wait(()=>document.querySelector('[data-expert-status]')?.textContent.includes('Вход выполнен'));
+    try{const {renderExpertAccountPage,bindExpertAccountActions}=await import('/src/expert-account-view.ts');const root=document.querySelector('#app');root.innerHTML=renderExpertAccountPage();bindExpertAccountActions(root);await wait(()=>document.querySelector('[data-expert-login]')?.disabled===false);document.querySelector('[data-expert-login]').click();await wait(()=>document.querySelector('[data-expert-status]')?.textContent.includes('Вход выполнен'));
     const current=await (await fetch('/v1/expert/browser/session')).json();if(current.userId!==${JSON.stringify(owner.userId)}||current.expertId!==${JSON.stringify(owner.expertId)}||'accessToken' in current)throw Error('identity');
     if(document.cookie.includes('expert-session')||localStorage.length||sessionStorage.length||document.querySelector('#app').innerHTML.includes('es1.'))throw Error('token_leak');
     document.querySelector('[data-expert-logout]').click();const retry=document.querySelector('[data-expert-retry]');if(!retry.disabled)throw Error('logout_retry_unfenced');retry.click();retry.onclick?.();await wait(()=>document.querySelector('[data-expert-status]')?.textContent==='Войдите через Telegram.');
@@ -329,7 +338,7 @@ it("Chrome renders actual account login/logout through ordinary composition and 
         database.db,
       ),
     );
-    const result = await promisify(execFile)(
+    const visit = (route: string) => promisify(execFile)(
       "google-chrome",
       [
         "--headless=new",
@@ -342,10 +351,12 @@ it("Chrome renders actual account login/logout through ordinary composition and 
         `--user-data-dir=${join(directory, "profile")}`,
         "--virtual-time-budget=15000",
         "--dump-dom",
-        `${origin}/expert/account`,
+        `${origin}${route}`,
       ],
       { timeout: 30000, maxBuffer: 1024 * 1024 },
     );
+    expect((await visit("/expert/account")).stdout).toContain("retired_entry_home");
+    const result = await visit("/test/expert-session");
     const rendered = result.stdout.replace(
       /<script\b[^>]*>[\s\S]*?<\/script>/giu,
       "",
