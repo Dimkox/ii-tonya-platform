@@ -37,7 +37,7 @@ describe("production SEO shell", () => {
     expect(document).toContain('name="twitter:image"');
   });
 
-  it("publishes truthful WebSite, Organization and FAQ structured data", () => {
+  it("publishes only the structured data represented on the temporary homepage", () => {
     const match = document.match(
       /<script id="landing-structured-data" type="application\/ld\+json">([\s\S]*?)<\/script>/u,
     );
@@ -48,7 +48,6 @@ describe("production SEO shell", () => {
     expect(graph["@graph"].map((entry) => entry["@type"])).toEqual([
       "WebSite",
       "Organization",
-      "FAQPage",
     ]);
     expect(match?.[1]).not.toMatch(/LocalBusiness|AggregateRating|Review/u);
   });

@@ -25,7 +25,11 @@ it("walks through the isolated demo in mobile Chrome with real CSS and reload", 
       asset.type === "asset" ? asset.source : asset.code,
     ]),
   );
-  // In-memory Vite output omits publicDir files; serve the real shell favicon too.
+  // Vite omits publicDir files from its in-memory output. Serve the actual shell assets.
+  assets.set(
+    "/home-v1/home.css",
+    await readFile(resolve("apps/web/public/home-v1/home.css")),
+  );
   assets.set(
     "/favicon.png",
     await readFile(resolve("apps/web/public/favicon.png")),

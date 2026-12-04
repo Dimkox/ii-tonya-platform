@@ -3,7 +3,7 @@ import { landingContent } from "./content.js";
 const canonicalUrl = "https://ii-tonya.ru/";
 
 export function renderStructuredData(): string {
-  const { operator, faq } = landingContent;
+  const { operator } = landingContent;
   const graph = {
     "@context": "https://schema.org",
     "@graph": [
@@ -28,18 +28,6 @@ export function renderStructuredData(): string {
           postalCode: "392000",
           addressCountry: "RU",
         },
-      },
-      {
-        "@type": "FAQPage",
-        "@id": `${canonicalUrl}#faq`,
-        mainEntity: faq.map(([question, answer]) => ({
-          "@type": "Question",
-          name: question,
-          acceptedAnswer: {
-            "@type": "Answer",
-            text: answer,
-          },
-        })),
       },
     ],
   };
