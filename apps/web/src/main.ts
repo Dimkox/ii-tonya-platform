@@ -18,11 +18,7 @@ async function initialize(): Promise<void> {
     return;
   }
   if (route === "/expert/account") {
-    const { renderExpertAccountPage, bindExpertAccountActions } =
-      await import("./expert-account-view.js");
-    root.innerHTML = renderExpertAccountPage();
-    bindExpertAccountActions(root);
-    document.title = "Кабинет эксперта — ии-Тоня";
+    window.location.replace("/");
     return;
   }
   if (route === "/demo") {
