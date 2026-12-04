@@ -12,9 +12,9 @@ async function setup() {
   const decide = vi.fn(async () => true);
   const markPaid = vi.fn(async () => true);
   const capability = {
-    listFocusGroupConsultations: vi.fn(
-      async (_after: string | null) => "User ID: 123",
-    ),
+    listFocusGroupConsultations: vi
+      .fn<(after: string | null) => Promise<string>>()
+      .mockResolvedValue("User ID: 123"),
     requestOnboarding: vi
       .fn<(target: string, actor: string) => Promise<boolean>>()
       .mockResolvedValue(true),
