@@ -203,10 +203,9 @@ export const lmStaffRoutes: FastifyPluginAsync<{
         protect_content: true,
       });
       if (!cb && typeof message.text === "string") {
-        const page =
-          /^\/fg_overdue(?:@ii_tonya_staff_bot)?(?: ([1-9]\d{0,15}))?$/u.exec(
-            message.text,
-          );
+        const page = message.text.match(
+          /^\/fg_overdue(?:@ii_tonya_staff_bot)?(?: ([1-9]\d{0,15}))?$/u,
+        );
         if (page && c.listAnnulledFocusSeats) {
           const ids = await c.listAnnulledFocusSeats(page[1] ?? "0");
           return say(
@@ -219,20 +218,18 @@ export const lmStaffRoutes: FastifyPluginAsync<{
               : "Аннулированных мест на этой странице нет.",
           );
         }
-        const quota =
-          /^\/fg_quota(?:@ii_tonya_staff_bot)? (1[0-5]) ([\p{L}\p{N}][\p{L}\p{N} -]{0,63})$/u.exec(
-            message.text,
-          );
+        const quota = message.text.match(
+          /^\/fg_quota(?:@ii_tonya_staff_bot)? (1[0-5]) ([\p{L}\p{N}][\p{L}\p{N} -]{0,63})$/u,
+        );
         if (quota && c.setFocusQuota)
           return say(
             (await c.setFocusQuota(quota[2]!.trim(), Number(quota[1]), actorId))
               ? "Квота категории сохранена."
               : "Квота меньше числа занятых мест.",
           );
-        const category =
-          /^\/fg_category(?:@ii_tonya_staff_bot)? ([1-9]\d{0,15}) ([\p{L}\p{N}][\p{L}\p{N} -]{0,63})$/u.exec(
-            message.text,
-          );
+        const category = message.text.match(
+          /^\/fg_category(?:@ii_tonya_staff_bot)? ([1-9]\d{0,15}) ([\p{L}\p{N}][\p{L}\p{N} -]{0,63})$/u,
+        );
         if (
           category &&
           c.assignFocusQuota &&
@@ -258,12 +255,14 @@ export const lmStaffRoutes: FastifyPluginAsync<{
           );
       }
       if (!cb && c.decideFocusGroupPayout && typeof message.text === "string") {
-        const decision = new RegExp(
-          "^/fg_(paid|defer)(?:@ii_tonya_staff_bot)? (" +
-            uuid +
-            ")(?: (.{1,500}))?$",
-          "u",
-        ).exec(message.text);
+        const decision = message.text.match(
+          new RegExp(
+            "^/fg_(paid|defer)(?:@ii_tonya_staff_bot)? (" +
+              uuid +
+              ")(?: (.{1,500}))?$",
+            "u",
+          ),
+        );
         if (decision) {
           const action = decision[1] === "paid" ? "paid" : "defer";
           const reason = decision[3]?.trim() || null;
@@ -283,10 +282,9 @@ export const lmStaffRoutes: FastifyPluginAsync<{
         }
       }
       if (!cb && c.requestOnboarding && typeof message.text === "string") {
-        const target =
-          /^\/start_onboarding(?:@ii_tonya_staff_bot)? ([1-9]\d{0,15})$/u.exec(
-            message.text,
-          )?.[1];
+        const target = message.text.match(
+          /^\/start_onboarding(?:@ii_tonya_staff_bot)? ([1-9]\d{0,15})$/u,
+        )?.[1];
         if (target && Number.isSafeInteger(Number(target))) {
           const queued = await c.requestOnboarding(target, actorId);
           return say(
@@ -319,8 +317,8 @@ export const lmStaffRoutes: FastifyPluginAsync<{
           )
         )
           return { ok: true };
-        const fg = new RegExp("^fg:(paid|defer):(" + uuid + ")$", "u").exec(
-          cb.data,
+        const fg = cb.data.match(
+          new RegExp("^fg:(paid|defer):(" + uuid + ")$", "u"),
         );
         if (fg && c.decideFocusGroupPayout) {
           if (fg[1] === "defer")

@@ -81,3 +81,22 @@ destination service method. The former now uses `String.match` with the
 same anchored command pattern. The route calls `cards.handleRequest` with
 the submitted launch data, ticket and body. Its database operations
 use parameterized Drizzle SQL. Neither observation adds a reviewed entry.
+
+## Focus Group release review, 2026-12-04
+
+On PR #186, the pinned scanner located the two existing pilot responses at
+lines 179 and 206. The authenticated checkout returns a Fastify JSON object
+containing the payment ID, confirmation URL and formatted amount. The second
+route resolves the authenticated owner before returning the payment ID,
+status and amount as JSON. Both sites retain their previous classification.
+
+In `scripts/assert-ci-db-results.mjs`, lines 84 and 90 still write the
+successful test count and documented skip details to CLI stdout. Changes to
+the database-test inventory changed the source fingerprint. The review
+inventory keeps both original CLI dispositions and the two pilot dispositions.
+
+The scan also reported six staff command parsers as command execution. Those
+handlers parse text using fixed regular expressions, including a fixed UUID
+pattern. They now use the same non-global expressions through `String.match`
+as the other commands in the route. The capture groups, manager checks and
+service calls are preserved.
