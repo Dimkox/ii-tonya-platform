@@ -5,7 +5,7 @@ import { expertApplicantTelegramRoutes } from "./expert-applicant-telegram.js";
 // Non-production fixture. The literal stays intact; it is not a credential.
 const SYNTHETIC_FIXTURE_VALUE_1 = "synthetic-secret";
 const fixture = async (enabled = true) => {
-  const handle = vi.fn(async () => ({
+  const handle = vi.fn(async (): Promise<ExpertApplicantReply> => ({
     status: "handled" as const,
     text: "synthetic-safe-reply",
   }));
@@ -57,6 +57,39 @@ it("authenticates the separate promo route and derives identity", async () => {
     text: "/start",
   });
   await f.app.close();
+});
+it("forwards consent document entities and suppresses link previews in the private chat", async () => {
+  const f = await fixture();
+  const entities = [
+    {
+      type: "text_link" as const,
+      offset: 0,
+      length: 8,
+      url: "https://ii-tonya.ru/privacy",
+    },
+  ];
+  f.handle.mockResolvedValueOnce({
+    status: "handled",
+    text: "Политика",
+    entities,
+  });
+  try {
+    const response = await f.app.inject({
+      method: "POST",
+      url: "/v1/webhooks/telegram/expert-promo/promo-key",
+      headers: { "x-telegram-bot-api-secret-token": SYNTHETIC_FIXTURE_VALUE_1 },
+      payload: update,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      method: "sendMessage",
+      chat_id: "456",
+      entities,
+      link_preview_options: { is_disabled: true },
+    });
+  } finally {
+    await f.app.close();
+  }
 });
 it.each([{}, { "x-telegram-bot-api-secret-token": "wrong" }])(
   "rejects missing/wrong webhook secret",

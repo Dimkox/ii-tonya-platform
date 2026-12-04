@@ -321,6 +321,12 @@ export const expertApplicantTelegramRoutes: FastifyPluginAsync<{
             method: "sendMessage",
             chat_id: chatId,
             text: result.text,
+            ...(result.entities
+              ? {
+                  entities: result.entities,
+                  link_preview_options: { is_disabled: true },
+                }
+              : {}),
             protect_content: true,
             reply_markup: result.replyMarkup ?? {
               keyboard: [[{ text: "Мой актуальный тариф" }]],
