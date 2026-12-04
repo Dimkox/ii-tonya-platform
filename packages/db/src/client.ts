@@ -23,6 +23,25 @@ export function createDb(
   return drizzle(new Pool({ ...settings, connectionString }), { schema });
 }
 
+const reviewedFocusGroupMigrations = [
+  {
+    hash: "af47f8adaceadfb59c09880defac7064feb5a29aec2648a35a5c49551cdf5262",
+    created_at: "1793152800029",
+  },
+  {
+    hash: "101a82d95e30b5b332f27ed23a2edab913a3b2081bca559916f0d5c826c92790",
+    created_at: "1793152800030",
+  },
+  {
+    hash: "8834c31533facd04286d9223a8b093503d5c0ee1a78bdc678c0b4394cd84c13a",
+    created_at: "1793152800031",
+  },
+  {
+    hash: "139d1e99f164ee0c724a885c45e20edcdabb55f95bdc599e384dab77ad8355b7",
+    created_at: "1793152800032",
+  },
+] as const;
+
 export async function migrateDb(
   db: DrizzleDb,
   migrationsFolder: string,
@@ -42,19 +61,19 @@ export async function migrateDb(
     const applied = await db.execute<{ hash: string; created_at: string }>(sql`
       select hash, created_at::text from drizzle.__drizzle_migrations order by id
     `);
-    const focusGroup = applied.rows[98];
-    const consultations = applied.rows[99];
+    const extra = applied.rows.slice(expected.length);
     const hasReviewedFocusGroup =
       presence.rows[0]?.existing &&
       expected.length === 98 &&
-      focusGroup?.hash ===
-        "af47f8adaceadfb59c09880defac7064feb5a29aec2648a35a5c49551cdf5262" &&
-      focusGroup.created_at === "1793152800029" &&
-      (applied.rows.length === 99 ||
-        (applied.rows.length === 100 &&
-          consultations?.hash ===
-            "101a82d95e30b5b332f27ed23a2edab913a3b2081bca559916f0d5c826c92790" &&
-          consultations.created_at === "1793152800030"));
+      extra.length > 0 &&
+      extra.length <= reviewedFocusGroupMigrations.length &&
+      extra.every((row, index) => {
+        const migration = reviewedFocusGroupMigrations[index];
+        return (
+          row.hash === migration?.hash &&
+          row.created_at === migration.created_at
+        );
+      });
     const prefix = hasReviewedFocusGroup
       ? applied.rows.slice(0, expected.length)
       : applied.rows;

@@ -33,7 +33,7 @@ beforeEach(() => {
 });
 
 describe("migration history reconciliation fence", () => {
-  it("accepts only the two reviewed focus-group migration prefixes on rollback", async () => {
+  it("accepts only the reviewed focus-group migration sequence on rollback", async () => {
     const migrator = await vi.importActual<
       typeof import("drizzle-orm/migrator")
     >("drizzle-orm/migrator");
@@ -54,13 +54,28 @@ describe("migration history reconciliation fence", () => {
       hash: "101a82d95e30b5b332f27ed23a2edab913a3b2081bca559916f0d5c826c92790",
       created_at: "1793152800030",
     };
+    const benefitTerms = {
+      hash: "8834c31533facd04286d9223a8b093503d5c0ee1a78bdc678c0b4394cd84c13a",
+      created_at: "1793152800031",
+    };
+    const quotas = {
+      hash: "139d1e99f164ee0c724a885c45e20edcdabb55f95bdc599e384dab77ad8355b7",
+      created_at: "1793152800032",
+    };
     const accepted = [...prefix, focusGroup];
     const withConsultations = [...accepted, consultations];
+    const withBenefitTerms = [...withConsultations, benefitTerms];
+    const withQuotas = [...withBenefitTerms, quotas];
     await migrateDb(database(true, true, prefix).db, defaultMigrationsFolder);
     expect(migrate).toHaveBeenCalledTimes(1);
     migrate.mockClear();
 
-    for (const history of [accepted, withConsultations]) {
+    for (const history of [
+      accepted,
+      withConsultations,
+      withBenefitTerms,
+      withQuotas,
+    ]) {
       await migrateDb(
         database(true, true, history).db,
         defaultMigrationsFolder,
@@ -92,6 +107,25 @@ describe("migration history reconciliation fence", () => {
       [...prefix, { ...focusGroup, hash: "unexpected" }, consultations],
       [prefix[1]!, ...withConsultations.slice(1)],
       [...withConsultations, consultations],
+      [...accepted, benefitTerms],
+      [...withConsultations, { ...benefitTerms, hash: "unexpected" }],
+      [
+        ...withConsultations,
+        { ...benefitTerms, created_at: consultations.created_at },
+      ],
+      [...accepted, { ...consultations, hash: "unexpected" }, benefitTerms],
+      [prefix[1]!, ...withBenefitTerms.slice(1)],
+      [...withBenefitTerms, benefitTerms],
+      [...withConsultations, quotas],
+      [...withBenefitTerms, { ...quotas, hash: "unknown-quota" }],
+      [...withBenefitTerms, { ...quotas, created_at: benefitTerms.created_at }],
+      [
+        ...withConsultations,
+        { ...benefitTerms, hash: "unknown-benefit" },
+        quotas,
+      ],
+      [prefix[1]!, ...withQuotas.slice(1)],
+      [...withQuotas, quotas],
     ]) {
       await expect(
         migrateDb(database(true, true, invalid).db, defaultMigrationsFolder),
