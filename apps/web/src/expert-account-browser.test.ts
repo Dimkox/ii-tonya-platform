@@ -300,7 +300,9 @@ it("Chrome renders actual account login/logout through ordinary composition and 
       }
       if (req.url === "/expert/account") {
         res.setHeader("content-type", "text/html");
-        res.end('<div id="app"></div><script type="module" src="/src/main.ts"></script>');
+        res.end(
+          '<div id="app"></div><script type="module" src="/src/main.ts"></script>',
+        );
         return;
       }
       if (req.url === "/") {
@@ -338,24 +340,27 @@ it("Chrome renders actual account login/logout through ordinary composition and 
         database.db,
       ),
     );
-    const visit = (route: string) => promisify(execFile)(
-      "google-chrome",
-      [
-        "--headless=new",
-        "--no-sandbox",
-        "--disable-gpu",
-        "--disable-background-networking",
-        "--no-first-run",
-        "--ignore-certificate-errors",
-        "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1",
-        `--user-data-dir=${join(directory, "profile")}`,
-        "--virtual-time-budget=15000",
-        "--dump-dom",
-        `${origin}${route}`,
-      ],
-      { timeout: 30000, maxBuffer: 1024 * 1024 },
+    const visit = (route: string) =>
+      promisify(execFile)(
+        "google-chrome",
+        [
+          "--headless=new",
+          "--no-sandbox",
+          "--disable-gpu",
+          "--disable-background-networking",
+          "--no-first-run",
+          "--ignore-certificate-errors",
+          "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1",
+          `--user-data-dir=${join(directory, "profile")}`,
+          "--virtual-time-budget=15000",
+          "--dump-dom",
+          `${origin}${route}`,
+        ],
+        { timeout: 30000, maxBuffer: 1024 * 1024 },
+      );
+    expect((await visit("/expert/account")).stdout).toContain(
+      "retired_entry_home",
     );
-    expect((await visit("/expert/account")).stdout).toContain("retired_entry_home");
     const result = await visit("/test/expert-session");
     const rendered = result.stdout.replace(
       /<script\b[^>]*>[\s\S]*?<\/script>/giu,
