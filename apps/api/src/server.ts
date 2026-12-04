@@ -827,6 +827,7 @@ export const createDefaultLifecycle = (
           ? { focusGroupCheckout: options.focusGroupCheckout }
           : {}),
         ...(lm?.cards ? { cardFormLink: lm.cards.partnerLink } : {}),
+        ...(lm?.promoSupport ? { support: lm.promoSupport } : {}),
         ...(earlyBirdWave ? { wave: earlyBirdWave } : {}),
         ...(applicantReceipt && config.payerReceipt
           ? {

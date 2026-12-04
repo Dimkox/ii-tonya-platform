@@ -965,7 +965,7 @@ const approvedAutomationArtifactHashes = new Map([
   ],
   [
     "apps/api/src/server.ts",
-    "62116fdc19d9cf8339f6a14bacbfd84f60dee910a6958c038d66eb371912f439",
+    "fa68c778934e719e9eda77a02cb91b8113626e7c157cb1c3f0bfbc9b100a00cf",
   ],
 
   [

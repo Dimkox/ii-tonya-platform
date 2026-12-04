@@ -13,7 +13,7 @@ type TelegramRequest = (
   token: string,
   payload: {
     commands: readonly { command: string; description: string }[];
-    scope: { type: "all_private_chats" };
+    scope: { type: "all_private_chats" | "default" };
   },
 ) => Promise<{ ok: boolean }>;
 
@@ -34,9 +34,8 @@ export const BOTFATHER_COMMAND_SCOPES = [
     role: "expert_promo",
     tokenEnv: "EXPERT_PROMO_TELEGRAM_BOT_TOKEN",
     commands: [
-      ["start", "Начать или продолжить сценарий"],
-      ["my_tariff", "Показать актуальный тариф"],
-      ["verification", "Перейти к анкете резидента"],
+      ["help", "Как пользоваться ботом"],
+      ["support", "Написать менеджеру"],
     ],
   },
   {
@@ -74,6 +73,7 @@ export async function runTelegramBotCommandsCli(
   request: TelegramRequest = defaultTelegramRequest,
 ): Promise<number> {
   const [command, flag] = argv;
+  const promoOnly = argv.at(-1) === "--expert-promo";
   if (command !== "plan" && command !== "apply") {
     out("usage: plan | apply --confirm");
     return 2;
@@ -82,23 +82,29 @@ export async function runTelegramBotCommandsCli(
     out("apply requires --confirm (run plan first)");
     return 2;
   }
+  const flags = argv.slice(1, promoOnly ? -1 : undefined);
+  if (flags.length !== (command === "apply" ? 1 : 0)) return 2;
   for (const scope of BOTFATHER_COMMAND_SCOPES) {
+    if (promoOnly && scope.role !== "expert_promo") continue;
     const token = env[scope.tokenEnv];
     if (!token) throw new Error(`telegram_bot_token_required:${scope.role}`);
     const commands = scope.commands.map(([commandName, description]) => ({
       command: commandName,
       description,
     }));
-    out(
-      `${command === "plan" ? "plan" : "apply"} ${scope.role}: ${commands.map(({ command }) => `/${command}`).join(" ")} (all_private_chats)`,
-    );
-    if (command === "apply") {
-      const result = await request(token, {
-        commands,
-        scope: { type: "all_private_chats" },
-      });
-      if (!result.ok)
-        throw new Error(`telegram_set_my_commands_failed:${scope.role}`);
+    const types =
+      scope.role === "expert_promo"
+        ? (["all_private_chats", "default"] as const)
+        : (["all_private_chats"] as const);
+    for (const type of types) {
+      out(
+        `${command} ${scope.role}: ${commands.map(({ command }) => `/${command}`).join(" ")} (${type})`,
+      );
+      if (command === "apply") {
+        const result = await request(token, { commands, scope: { type } });
+        if (!result.ok)
+          throw new Error(`telegram_set_my_commands_failed:${scope.role}`);
+      }
     }
   }
   return 0;

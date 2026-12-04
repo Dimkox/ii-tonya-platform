@@ -2,6 +2,8 @@ import {
   drainFocusGroupContacts,
   listFocusGroupConsultations,
 } from "./focus-group-contacts.js";
+import { createPromoSupport } from "./promo-support.js";
+import { createPromoSupportStore } from "./promo-support-store.js";
 import { createLmCards } from "./lm-cards.js";
 import { sql } from "drizzle-orm";
 import type { RuntimeConfig } from "@ii-tonya/config";
@@ -201,6 +203,22 @@ export function createLmComposition(
           scope.botKey,
         )
       : undefined;
+  const [managerId] = validated?.staff.managerIds ?? [];
+  const support =
+    validated?.staff.managerIds.size === 1 && managerId
+      ? createPromoSupport(
+          createPromoSupportStore(
+            db,
+            scope.botKey,
+            scope.messagingConsentPolicyVersion,
+          ),
+          {
+            promoToken: scope.botToken,
+            staffToken: validated.destination.staffToken,
+            managerId,
+          },
+        )
+      : undefined;
   const destination: LmDestinations = {
     promoToken: scope.botToken,
     contractAvailable: Boolean(validated && scope.waitlistLmContractUrl),
@@ -214,10 +232,12 @@ export function createLmComposition(
   let payoutCheckAfter = 0;
   let reconcileAfter = 0;
   return {
+    ...(support ? { promoSupport: support.promo } : {}),
     ...(validated
       ? {
           staff: {
             ...validated.staff,
+            ...(support ? { support: support.staff } : {}),
             ...(cards ? { cardFormLink: cards.staffLink } : {}),
           },
         }
@@ -497,6 +517,7 @@ export function createLmComposition(
       }
       // Retain a short lease on failed sends. A crashed process relinquishes it automatically.
       // Compare the lease when acknowledging so a recovered worker cannot acknowledge a new claim.
+      await support?.notifyNext();
       for (let i = 0; i < 10; i++) {
         const batch = await db.execute<
           LmEvent & { id: string; lease: string }

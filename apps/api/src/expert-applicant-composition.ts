@@ -6,6 +6,10 @@ import {
   requestFocusGroupContact,
 } from "./focus-group-contacts.js";
 import { focusGroupCheckoutForBot } from "./focus-group-checkout.js";
+import {
+  unavailablePromoSupport,
+  type SupportHandler,
+} from "./promo-support.js";
 import { createLmPromo } from "./lm-promo.js";
 import { focusGroupInvitation } from "./focus-group-invitation.js";
 import { salesManagerRegistration } from "./focus-group-registration.js";
@@ -82,6 +86,7 @@ export function createExpertApplicantComposition(
   db: DrizzleDb,
   config: RuntimeConfig,
   capabilities?: {
+    support?: SupportHandler;
     focusGroupCheckout?: Parameters<typeof focusGroupCheckoutForBot>[2];
     cardFormLink?: (tg: string, final: boolean) => string;
     receipt?: { vault: PayerReceiptVault; retentionDays: number };
@@ -111,6 +116,7 @@ export function createExpertApplicantComposition(
     ? new PostgresResidentPrivateJobsRepository(db, scope)
     : undefined;
   return {
+    support: capabilities?.support ?? unavailablePromoSupport,
     ...(scope.waitlistLmEnabled
       ? {
           leadManager: createLmPromo(

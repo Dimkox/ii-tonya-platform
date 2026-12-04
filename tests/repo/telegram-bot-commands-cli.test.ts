@@ -30,7 +30,7 @@ describe("BotFather command configuration (SCRUM-130)", () => {
         request,
       ),
     ).resolves.toBe(0);
-    expect(request).toHaveBeenCalledTimes(BOTFATHER_COMMAND_SCOPES.length);
+    expect(request).toHaveBeenCalledTimes(BOTFATHER_COMMAND_SCOPES.length + 1);
     const payloads = request.mock.calls.map(([, body]) => body) as Array<{
       commands: Array<{ command: string }>;
       scope: { type: string };
@@ -39,12 +39,35 @@ describe("BotFather command configuration (SCRUM-130)", () => {
       payloads.map((entry) => entry.commands.map((c) => c.command)),
     ).toEqual([
       ["start", "help", "catalog", "privacy", "account", "delete_data"],
-      ["start", "my_tariff", "verification"],
+      ["help", "support"],
+      ["help", "support"],
       ["start", "schedule", "client", "stats", "referral", "residency"],
     ]);
-    expect(
-      payloads.every((entry) => entry.scope.type === "all_private_chats"),
-    ).toBe(true);
+    expect(payloads.map((entry) => entry.scope.type)).toEqual([
+      "all_private_chats",
+      "all_private_chats",
+      "default",
+      "all_private_chats",
+    ]);
+  });
+
+  it("can configure just the promotion bot, without other credentials", async () => {
+    const isolated = vi.fn(async () => ({ ok: true }));
+    await expect(
+      runTelegramBotCommandsCli(
+        ["apply", "--confirm", "--expert-promo"],
+        {
+          EXPERT_PROMO_TELEGRAM_BOT_TOKEN: env.EXPERT_PROMO_TELEGRAM_BOT_TOKEN,
+        },
+        () => undefined,
+        isolated,
+      ),
+    ).resolves.toBe(0);
+    expect(isolated).toHaveBeenCalledTimes(2);
+    expect(isolated).toHaveBeenCalledWith(
+      env.EXPERT_PROMO_TELEGRAM_BOT_TOKEN,
+      expect.objectContaining({ scope: { type: "default" } }),
+    );
   });
 
   it("requires confirmation and never embeds a token in request content", async () => {
