@@ -1,4 +1,5 @@
 import { globSync, readFileSync } from "node:fs";
+import { sep } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // D2 карты W1: «текущее решение по цели согласия» выводилось несколькими несовместимыми
@@ -47,7 +48,7 @@ describe("single current-consent derivation boundary", () => {
     })) {
       violations.push(
         ...findConsentDerivationViolations({
-          path: file,
+          path: file.split(sep).join("/"),
           content: readFileSync(file, "utf8"),
         }),
       );
