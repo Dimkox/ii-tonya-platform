@@ -1,6 +1,10 @@
+import {
+  closeBrowserFixture,
+  watchBrowserClose,
+} from "./browser-fixture.test-support.js";
 import { beforeAll, afterAll, expect, it } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer, type ViteDevServer } from "vite";
@@ -143,6 +147,7 @@ try{
  document.body.dataset.result='PASS';
 }catch(e){document.body.dataset.result='FAIL:'+e.message;}
 `;
+let closed: Promise<void> | undefined;
 let server: ViteDevServer,
   chrome: ChildProcess,
   directory: string,
@@ -216,6 +221,7 @@ beforeAll(async () => {
     ],
     { stdio: ["ignore", "ignore", "pipe"] },
   );
+  closed = watchBrowserClose(chrome);
   const endpoint = await new Promise<string>((resolve, reject) => {
     const timer = setTimeout(
       () => reject(Error("chrome_start_timeout")),
@@ -248,16 +254,14 @@ beforeAll(async () => {
   });
 });
 afterAll(async () => {
-  socket?.close();
-  if (chrome && chrome.exitCode === null) {
-    const exit = new Promise<void>((resolve) =>
-      chrome.once("exit", () => resolve()),
-    );
-    chrome.kill("SIGTERM");
-    await exit;
-  }
-  await server?.close();
-  if (directory) await rm(directory, { recursive: true, force: true });
+  await closeBrowserFixture(
+    chrome,
+    closed,
+    socket,
+    server,
+    directory,
+    ++sequence,
+  );
 });
 it.each([
   "retry-capture",
