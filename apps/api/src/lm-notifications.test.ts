@@ -206,10 +206,9 @@ it("shows only the masked card and a private-chat instruction to the staff group
 });
 
 it("sends the onboarding action to the participant through the promo bot", async () => {
-  const send = vi.fn(
-    async (_url: string | URL | Request, _options?: RequestInit) =>
-      Response.json({ ok: true, result: { message_id: 7 } }),
-  );
+  const send = vi
+    .fn<typeof fetch>()
+    .mockResolvedValue(Response.json({ ok: true, result: { message_id: 7 } }));
   await sendFocusGroupOnboardingInvite(destination.promoToken, "99", send);
   const [url, options] = send.mock.calls[0]!;
   expect(url).toBe("https://api.telegram.org/bot22222:promo/sendMessage");
@@ -235,10 +234,9 @@ it.each([
 });
 
 it("sends the payout total and batch-specific actions to the staff group", async () => {
-  const send = vi.fn(
-    async (_url: string | URL | Request, _options?: RequestInit) =>
-      Response.json({ ok: true, result: { message_id: 7 } }),
-  );
+  const send = vi
+    .fn<typeof fetch>()
+    .mockResolvedValue(Response.json({ ok: true, result: { message_id: 7 } }));
   await sendFocusGroupPayoutNotice(
     destination.staffToken,
     destination.chatId,
@@ -258,10 +256,9 @@ it("sends the payout total and batch-specific actions to the staff group", async
 });
 
 it("sends a transfer confirmation privately to the sales manager", async () => {
-  const send = vi.fn(
-    async (_url: string | URL | Request, _options?: RequestInit) =>
-      Response.json({ ok: true, result: { message_id: 7 } }),
-  );
+  const send = vi
+    .fn<typeof fetch>()
+    .mockResolvedValue(Response.json({ ok: true, result: { message_id: 7 } }));
   await sendFocusGroupPaidConfirmation(
     destination.promoToken,
     "99",
@@ -285,10 +282,11 @@ it.each([
 ] as const)(
   "sends the %s sale notice through the staff bot",
   async (kind, expected) => {
-    const send = vi.fn(
-      async (_url: string | URL | Request, _options?: RequestInit) =>
+    const send = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
         Response.json({ ok: true, result: { message_id: 7 } }),
-    );
+      );
     await sendFocusGroupSaleNotice(
       destination.staffToken,
       "99",
@@ -310,10 +308,11 @@ it.each(["22.12.2026 10:00", null])(
   "includes only an outstanding installment in the chat invitation (%s)",
   async (deadline) => {
     const invite = "https://t.me/+test_invite";
-    const send = vi.fn(
-      async (_url: string | URL | Request, _options?: RequestInit) =>
+    const send = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
         Response.json({ ok: true, result: { message_id: 7 } }),
-    );
+      );
     await sendFocusGroupChatInvite(
       destination.promoToken,
       "99",
@@ -339,10 +338,11 @@ it.each([
 ] as const)(
   "sends the December %i campaign reminder for the applicable payment",
   async (day, split, phrase, action) => {
-    const send = vi.fn(
-      async (_url: string | URL | Request, _options?: RequestInit) =>
+    const send = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
         Response.json({ ok: true, result: { message_id: 7 } }),
-    );
+      );
     await sendFocusGroupEnrollmentReminder(
       destination.promoToken,
       "99",

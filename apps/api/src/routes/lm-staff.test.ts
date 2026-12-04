@@ -12,7 +12,9 @@ async function setup() {
   const decide = vi.fn(async () => true);
   const markPaid = vi.fn(async () => true);
   const capability = {
-    requestOnboarding: vi.fn(async (_target: string, _actor: string) => true),
+    requestOnboarding: vi
+      .fn<(target: string, actor: string) => Promise<boolean>>()
+      .mockResolvedValue(true),
     staffBotId: "12345",
     cardFormLink: (_actor: string, id: string) =>
       "https://ii-tonya.ru/v1/lm/cards?request=" + id,
