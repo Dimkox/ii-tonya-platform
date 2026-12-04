@@ -1,3 +1,8 @@
+import type {
+  createPromoSupportStore,
+  PromoSupportDelivery,
+} from "./promo-support-store.js";
+
 type TelegramMessage = {
   chat?: { id?: number; type?: string };
   from?: { id?: number; is_bot?: boolean };
@@ -10,26 +15,8 @@ type TelegramMessage = {
   sender_chat?: unknown;
 };
 
-export type SupportDelivery = "sent" | "definitely_not_sent" | "unknown";
-type Store = {
-  notifyNext(
-    send: (id: string) => Promise<SupportDelivery>,
-  ): Promise<SupportDelivery | "empty">;
-  open(input: {
-    telegramUserId: string;
-    updateId: number;
-    question: string;
-  }): Promise<{ id: string; created: boolean } | null>;
-  listOpen(after?: string | null): Promise<{
-    tickets: { id: string; question: string }[];
-    next: string | null;
-  }>;
-  readOpen(id: string): Promise<{ id: string; question: string } | null>;
-  reply(
-    id: string,
-    send: (chatId: string) => Promise<SupportDelivery>,
-  ): Promise<SupportDelivery | "unavailable">;
-};
+export type SupportDelivery = PromoSupportDelivery;
+type Store = ReturnType<typeof createPromoSupportStore>;
 type PrivateReply = {
   method: "sendMessage";
   chat_id: string;
@@ -128,22 +115,28 @@ export async function sendSupportMessage(
     const data = (await response.json()) as {
       ok?: boolean;
       error_code?: number;
+      parameters?: { retry_after?: number };
       result?: { message_id?: number; chat?: { id?: number; type?: string } };
     };
     if (
       response.ok &&
       data.ok === true &&
       Number.isSafeInteger(data.result?.message_id) &&
+      Number(data.result?.message_id) > 0 &&
       data.result?.chat?.type === "private" &&
       String(data.result.chat.id) === body.chat_id
     )
       return "sent";
-    if (
-      data.ok === false &&
-      data.error_code === response.status &&
-      [400, 403, 429].includes(response.status)
-    )
-      return "definitely_not_sent";
+    if (data.ok === false && data.error_code === response.status) {
+      if (response.status === 429) {
+        const delay = data.parameters?.retry_after ?? 60;
+        if (Number.isSafeInteger(delay) && delay > 0 && delay <= 86400)
+          return { retryAfterSeconds: delay };
+        return "definitely_not_sent";
+      }
+      if (response.status === 400 || response.status === 403)
+        return "definitely_not_sent";
+    }
   } catch {
     /* A closed connection may follow a successful Telegram delivery. */
   }
@@ -262,6 +255,11 @@ export function createPromoSupport(
         link_preview_options: { is_disabled: true },
       }),
     );
+    if (typeof status === "object")
+      return plain(
+        chatId,
+        `Telegram ограничил отправку. Повторите ответ через ${status.retryAfterSeconds} сек.`,
+      );
     const copy = {
       sent: "Ответ доставлен участнику.",
       unavailable:

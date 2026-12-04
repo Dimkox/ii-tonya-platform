@@ -133,14 +133,17 @@ it("recovers pending notifications after restart, sends only an opaque ID, and r
   expect(await resumed.readOpen(abandoned)).not.toBeNull();
 });
 
-it("waits after an explicit notice rejection and ignores erased or regranted recipients", async () => {
+it("honors the provider's 429 delay and ignores regranted recipients", async () => {
   const { bot, user, store, input } = await fixture();
   const id = (await store.open(input))!.id;
-  expect(await store.notifyNext(async () => "definitely_not_sent")).toBe(
-    "definitely_not_sent",
-  );
+  const throttle = { retryAfterSeconds: 300 };
+  expect(await store.notifyNext(async () => throttle)).toEqual(throttle);
   const send = vi.fn(async () => "sent" as const);
   expect(await store.notifyNext(send)).toBe("empty");
+  const cooldown = await db.db.execute<{ valid: boolean }>(sql`select
+    abs(extract(epoch from (lease_until-updated_at)) - 300) < 1 as valid
+    from webhook_inbox where provider=${"promo-support-notice:" + bot} and external_event_id=${id}`);
+  expect(cooldown.rows).toEqual([{ valid: true }]);
   await db.db.execute(
     sql`update webhook_inbox set lease_until=clock_timestamp() where provider=${"promo-support-notice:" + bot} and external_event_id=${id}`,
   );
@@ -151,5 +154,35 @@ it("waits after an explicit notice rejection and ignores erased or regranted rec
   expect(await store.readOpen(next)).toBeNull();
   expect(await store.notifyNext(send)).toBe("empty");
   expect(await store.reply(next, send)).toBe("unavailable");
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a permanent notice rejection out of the automatic queue and fences manual replies until retry_after", async () => {
+  const { bot, store, input } = await fixture();
+  const id = (await store.open(input))!.id;
+  expect(await store.notifyNext(async () => "definitely_not_sent")).toBe(
+    "definitely_not_sent",
+  );
+  const failed = await db.db.execute<{
+    terminal: boolean;
+  }>(sql`select (status='failed' and lease_until is null) as terminal
+    from webhook_inbox where provider=${"promo-support-notice:" + bot} and external_event_id=${id}`);
+  expect(failed.rows).toEqual([{ terminal: true }]);
+  const send = vi.fn(async () => "sent" as const);
+  expect(await store.notifyNext(send)).toBe("empty");
+  expect(await store.readOpen(id)).not.toBeNull();
+  const throttle = { retryAfterSeconds: 300 };
+  expect(await store.reply(id, async () => throttle)).toEqual(throttle);
+  expect(await store.reply(id, send)).toBe("unavailable");
+  expect(send).not.toHaveBeenCalled();
+  const cooldown = await db.db.execute<{
+    valid: boolean;
+  }>(sql`select abs(extract(epoch from (lease_until-updated_at)) - 300) < 1 as valid
+    from webhook_inbox where provider=${"promo-support-reply:" + bot} and external_event_id=${id}`);
+  expect(cooldown.rows).toEqual([{ valid: true }]);
+  await db.db.execute(
+    sql`update webhook_inbox set lease_until=clock_timestamp() where provider=${"promo-support-reply:" + bot} and external_event_id=${id}`,
+  );
+  expect(await store.reply(id, send)).toBe("sent");
   expect(send).toHaveBeenCalledTimes(1);
 });

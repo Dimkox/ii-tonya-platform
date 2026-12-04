@@ -269,11 +269,20 @@ it("only confirms a Telegram receipt from the original private chat and distingu
   });
   send
     .mockResolvedValueOnce(
-      Response.json({ ok: false, error_code: 429 }, { status: 429 }),
+      Response.json(
+        { ok: false, error_code: 429, parameters: { retry_after: 300 } },
+        { status: 429 },
+      ),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ ok: false, error_code: 403 }, { status: 403 }),
     )
     .mockResolvedValueOnce(Response.json(result(actor)))
     .mockResolvedValueOnce(Response.json(result(manager)))
     .mockRejectedValueOnce(new Error("lost response"));
+  expect(await sendSupportMessage("synthetic", payload)).toEqual({
+    retryAfterSeconds: 300,
+  });
   expect(await sendSupportMessage("synthetic", payload)).toBe(
     "definitely_not_sent",
   );

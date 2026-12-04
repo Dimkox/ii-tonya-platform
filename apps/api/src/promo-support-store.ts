@@ -7,8 +7,19 @@ import {
 } from "@ii-tonya/db";
 
 type Ticket = { id: string; question: string };
-export type PromoSupportDelivery = "sent" | "definitely_not_sent" | "unknown";
+export type PromoSupportDelivery =
+  "sent" | "definitely_not_sent" | "unknown" | { retryAfterSeconds: number };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+function retryDeadline(outcome: PromoSupportDelivery | "unavailable") {
+  if (typeof outcome !== "object") return sql`null`;
+  const requested = outcome.retryAfterSeconds;
+  const seconds =
+    Number.isSafeInteger(requested) && requested >= 1 && requested <= 86400
+      ? requested
+      : 60;
+  return sql`clock_timestamp() + make_interval(secs => ${seconds}::integer)`;
+}
 
 export function createPromoSupportStore(
   db: DrizzleDb,
@@ -165,9 +176,14 @@ export function createPromoSupportStore(
           send(item.ticket),
         );
         if (outcome !== "unknown") {
-          const retry = outcome === "definitely_not_sent";
-          await tx.execute(sql`update webhook_inbox set status=${retry ? "processing" : "complete"},
-            lease_until=${retry ? sql`clock_timestamp()+interval '60 seconds'` : sql`null`},updated_at=clock_timestamp()
+          const status =
+            typeof outcome === "object"
+              ? "processing"
+              : outcome === "definitely_not_sent"
+                ? "failed"
+                : "complete";
+          await tx.execute(sql`update webhook_inbox set status=${status},
+            lease_until=${retryDeadline(outcome)},updated_at=clock_timestamp()
             where provider=${notice} and external_event_id=${item.ticket} and claim_id=${fence}::uuid`);
         }
         return outcome === "unavailable" ? "empty" : outcome;
@@ -185,7 +201,8 @@ export function createPromoSupportStore(
         await db.execute(sql`insert into webhook_inbox(provider,external_event_id,status,claim_id)
         select ${delivery},q.id::text,'processing',${fence}::uuid ${visible} and q.id=${id}::uuid
         on conflict(provider,external_event_id) do update set status='processing',
-        claim_id=excluded.claim_id,updated_at=clock_timestamp() where webhook_inbox.status='failed' returning id`);
+        claim_id=excluded.claim_id,lease_until=null,updated_at=clock_timestamp() where webhook_inbox.status='failed'
+          and (webhook_inbox.lease_until is null or webhook_inbox.lease_until<=statement_timestamp()) returning id`);
       if (!receipt.rows.length) return "unavailable";
       return db.transaction(async (tx) => {
         const outcome = await sendWithConsent(tx, id, send);
@@ -196,7 +213,8 @@ export function createPromoSupportStore(
           );
         }
         if (outcome !== "unknown") {
-          await tx.execute(sql`update webhook_inbox set status=${outcome === "sent" ? "complete" : "failed"},updated_at=clock_timestamp()
+          await tx.execute(sql`update webhook_inbox set status=${outcome === "sent" ? "complete" : "failed"},
+            lease_until=${retryDeadline(outcome)},updated_at=clock_timestamp()
             where provider=${delivery} and external_event_id=${id} and claim_id=${fence}::uuid and status='processing'`);
         }
         return outcome;
