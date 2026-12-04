@@ -1,7 +1,7 @@
 import {
   closeBrowserFixture,
   watchBrowserClose,
-} from "./browser-fixture.test-support.js";
+} from "./browser-fixture.testkit.js";
 import { beforeAll, afterAll, expect, it } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtemp } from "node:fs/promises";
