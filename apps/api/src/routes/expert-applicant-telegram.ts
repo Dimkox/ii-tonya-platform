@@ -3,8 +3,13 @@ import { createWindowedRateLimiter } from "../rate-limit.js";
 import { timingSafeEqual } from "node:crypto";
 import type { FastifyPluginAsync } from "fastify";
 import type { ExpertApplicantService } from "@ii-tonya/application";
+import {
+  isPromoSupportMessage,
+  type SupportHandler,
+} from "../promo-support.js";
 import type { LmInput, LmResult } from "../lm-promo-dialog.js";
 export interface ExpertApplicantTelegramCapability {
+  support?: SupportHandler;
   focusGroup?: (input: LmInput) => Promise<LmResult | null>;
   leadManager?: (input: LmInput) => Promise<LmResult | null>;
   verificationFormEnabled?: boolean;
@@ -130,10 +135,12 @@ export const expertApplicantTelegramRoutes: FastifyPluginAsync<{
         if (message?.text !== undefined) {
           if (typeof message.text !== "string" || message.text.length < 1)
             return reply.code(400).send({ error: "invalid_update" });
+          const supportMessage = !!c.support && isPromoSupportMessage(message);
           if (
-            message.text.length > (c.verificationFormEnabled ? 3000 : 256) ||
-            /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/u.test(message.text) ||
-            (!c.verificationFormEnabled && /[\r\n\t]/u.test(message.text))
+            !supportMessage &&
+            (message.text.length > (c.verificationFormEnabled ? 3000 : 256) ||
+              /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/u.test(message.text) ||
+              (!c.verificationFormEnabled && /[\r\n\t]/u.test(message.text)))
           ) {
             if (!c.verificationFormEnabled)
               return reply.code(400).send({ error: "invalid_update" });
@@ -230,6 +237,21 @@ export const expertApplicantTelegramRoutes: FastifyPluginAsync<{
         }
       };
       try {
+        if (
+          c.support &&
+          !callback &&
+          !media &&
+          message &&
+          isPromoSupportMessage(message)
+        ) {
+          const response = await c.support(
+            message,
+            c.botId,
+            chatId,
+            Number(body.update_id),
+          );
+          if (response) return response;
+        }
         const rawName =
           typeof from?.first_name === "string" ? from.first_name.trim() : "";
         const firstName =

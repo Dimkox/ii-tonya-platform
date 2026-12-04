@@ -1,3 +1,4 @@
+import type { SupportHandler } from "../promo-support.js";
 import { timingSafeEqual } from "node:crypto";
 import type { FastifyPluginAsync } from "fastify";
 import { createWindowedRateLimiter } from "../rate-limit.js";
@@ -5,6 +6,7 @@ import { createWindowedRateLimiter } from "../rate-limit.js";
 export type ContractDecision = "approve" | "reject" | "request_docs";
 export interface LmStaffCapability {
   staffBotId: string;
+  support?: SupportHandler;
   cardFormLink?: (actor: string, id: string) => string;
   chatId: string;
   managerIds: ReadonlySet<string>;
@@ -131,6 +133,27 @@ export const lmStaffRoutes: FastifyPluginAsync<{
       const message = cb?.message ?? b.message;
       const actor = cb?.from ?? b.message?.from;
       const actorId = String(actor?.id);
+      if (
+        !cb &&
+        c.support &&
+        c.managerIds.size === 1 &&
+        c.managerIds.has(actorId) &&
+        actor?.is_bot === false &&
+        message?.chat?.type === "private" &&
+        String(message.chat.id) === actorId &&
+        typeof message.text === "string" &&
+        (message.text.startsWith("/support_") || message.reply_to_message)
+      ) {
+        if (!limiter.consume(actorId, 30, 60000))
+          return reply.code(429).send({ error: "rate_limited" });
+        const supportReply = await c.support(
+          message,
+          c.staffBotId,
+          actorId,
+          Number(b.update_id),
+        );
+        if (supportReply) return supportReply;
+      }
       if (
         !cb &&
         c.listFocusGroupConsultations &&
