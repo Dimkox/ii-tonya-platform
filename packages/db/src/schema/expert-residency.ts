@@ -1228,7 +1228,7 @@ export const expertReferralRewardGrants = pgTable(
     ),
     check(
       "expert_reward_grant_expiry_exact",
-      sql`${table.expiresAt} = ${table.grantedAt} + interval '365 days'`,
+      sql`${table.expiresAt} in (${table.grantedAt} + interval '365 days', public.fg_bonus_expiry(${table.grantedAt}))`,
     ),
     index("expert_reward_grants_expert_expiry_idx").on(
       table.expertId,

@@ -270,11 +270,13 @@ const HAND_SQL_FUNCTIONS = [
   "fg_archive_sales_managers",
   "fg_bind_checkout_payer",
   "fg_bind_provider_payment",
+  "fg_bonus_expiry",
   "fg_campaign_reminders",
   "fg_close_enrollment",
   "fg_decide_payout",
   "fg_decline_offer",
   "fg_enter_offer",
+  "fg_has_bonus_term",
   "fg_has_interview_access",
   "fg_installments_current",
   "fg_offer_open",
@@ -293,6 +295,8 @@ const HAND_SQL_FUNCTIONS = [
   "fg_run_daily_payouts",
   "fg_sale_notice_eligible",
   "fg_second_deadline",
+  "fg_set_coupon_expiry",
+  "fg_set_expert_reward_expiry",
   "hashtags_synonyms_valid",
   "lm_accrue",
   "lm_attribute",
@@ -593,6 +597,8 @@ const HAND_SQL_TRIGGERS = [
   "expert_verification_decisions_immutable",
   "expert_verification_decisions_no_delete",
   "expert_verification_decisions_source",
+  "fg_coupon_term",
+  "fg_expert_reward_term",
   "fg_lead_manager_on_capture",
   "fg_sale_notice_on_capture",
   "human_escalations_append_only",
@@ -797,7 +803,7 @@ describe("migration history integrity", () => {
         .filter((entry) => existsSync(snapshotPath(entry.idx)))
         .map((entry) => entry.idx),
     );
-    expect(newest).toBe(99);
+    expect(newest).toBe(100);
     expect(newest).toBeLessThanOrEqual(
       Math.max(...journal.entries.map((entry) => entry.idx)),
     );
@@ -1150,4 +1156,41 @@ it("binds the focus group consultation catalogue to its SQL and preceding snapsh
     snapshot.tables["public.focus_group_organic_offers"].compositePrimaryKeys
       .focus_group_organic_offers_pkey.columns,
   ).toEqual(["bot_key", "user_id"]);
+});
+
+it("binds the focus-group benefit terms to the preceding catalogue and the payer index", () => {
+  const read = (path: string) =>
+    JSON.parse(readFileSync(`${MIGRATIONS}/${path}`, "utf8"));
+  const sha = (path: string) =>
+    createHash("sha256")
+      .update(readFileSync(`${MIGRATIONS}/${path}`))
+      .digest("hex");
+  const snapshot = read("meta/0100_snapshot.json");
+  const manifest = read("state/0100_manifest.json");
+  expect(manifest.migrations.slice(0, -1)).toEqual(
+    read("state/0099_manifest.json").migrations,
+  );
+  expect(manifest.migrations.at(-1)).toEqual({
+    idx: 100,
+    tag: "0100_focus_group_benefit_terms",
+    sha256: sha("0100_focus_group_benefit_terms.sql"),
+  });
+  expect(manifest.snapshotSha256).toBe(sha("meta/0100_snapshot.json"));
+  expect(manifest.sqlObjectsSha256).toBe(sha("state/0100_sql_objects.json"));
+  expect(snapshot.prevId).toBe(read("meta/0099_snapshot.json").id);
+  const index =
+    snapshot.tables["public.focus_group_payment_intents"].indexes
+      .fg_bonus_paid_payer_idx;
+  expect(
+    index.columns.map((column: { expression: string }) => column.expression),
+  ).toEqual(["payer_user_id", "captured_at"]);
+  expect(index.where).toContain("captured_at <= expires_at");
+  for (const [table, constraint] of [
+    ["client_coupon_grants", "client_coupon_grants_expiry"],
+    ["expert_referral_reward_grants", "expert_reward_grant_expiry_exact"],
+  ]) {
+    expect(
+      snapshot.tables[`public.${table}`].checkConstraints[constraint].value,
+    ).toContain("fg_bonus_expiry");
+  }
 });

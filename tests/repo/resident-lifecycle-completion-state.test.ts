@@ -141,6 +141,13 @@ it("reconstructs lifecycle75 from SQL with owned deferred delivery authority and
       tag: "0099_focus_group_consultations",
       breakpoints: true,
     },
+    {
+      idx: 100,
+      version: "7",
+      when: 1793152800031,
+      tag: "0100_focus_group_benefit_terms",
+      breakpoints: true,
+    },
   ]);
   expect(journal.at(-1).when).toBeGreaterThan(journal.at(-2).when);
 });

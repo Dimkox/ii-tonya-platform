@@ -140,6 +140,11 @@ export const focusGroupPaymentIntents = pgTable(
       foreignColumns: [users.id],
       name: "focus_group_payment_intents_payer_user_id_fkey",
     }),
+    index("fg_bonus_paid_payer_idx")
+      .on(table.payerUserId, table.capturedAt)
+      .where(
+        sql`${table.payerUserId} is not null and ${table.capturedAt} is not null and ${table.capturedAt} <= ${table.expiresAt}`,
+      ),
     unique("focus_group_payment_intents_member_id_installment_key").on(
       table.memberId,
       table.installment,

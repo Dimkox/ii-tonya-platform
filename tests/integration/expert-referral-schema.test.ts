@@ -318,6 +318,7 @@ async function createRewardGrant(
     paymentAttemptId: string;
   },
   amountMinor = 100000n,
+  grantedAt = "2026-08-03T01:00:00.000Z",
 ): Promise<string> {
   const grantId = randomUUID();
   await testDb!.db.execute(sql`
@@ -329,8 +330,8 @@ async function createRewardGrant(
       ${grantId}::uuid, ${fixture.inviterId}::uuid,
       ${fixture.referralId}::uuid, ${fixture.firstSettlementId}::uuid,
       ${fixture.orderId}::uuid, ${fixture.paymentAttemptId}::uuid,
-      ${amountMinor}, '2026-08-03T01:00:00.000Z',
-      '2026-08-03T01:00:00.000Z'::timestamptz + interval '365 days',
+      ${amountMinor}, ${grantedAt}::timestamptz,
+      ${grantedAt}::timestamptz + interval '365 days',
       ${`grant:${randomUUID()}`}
     )
   `);
@@ -402,6 +403,28 @@ beforeEach(async () => testDb!.reset());
 afterAll(async () => testDb?.stop(), 60_000);
 
 describe("expert referral residency schema", () => {
+  it("extends the paying inviter's reward by eighteen calendar months", async () => {
+    const fixture = await createSettlementFixture();
+    const member = randomUUID();
+    await testDb!.db
+      .execute(sql`insert into focus_group_members(id,bot_key,telegram_user_id,source_type)
+      values (${member},'test-focus-rewards',450009,'SELF_SERVICE')`);
+    await testDb!.db
+      .execute(sql`insert into focus_group_payment_intents(member_id,payer_user_id,
+      installment,plan,amount_minor,expires_at,provider_payment_id,captured_at)
+      select ${member},e.user_id,1,'full',4800000,'2026-12-25','test-fg-reward','2026-12-10'
+      from experts e where e.id=${fixture.inviterId}`);
+    const grant = await createRewardGrant(
+      fixture,
+      100000n,
+      "2027-08-31T12:00:00Z",
+    );
+    const result = await testDb!.db.execute<{ expiry: string }>(sql`select
+      to_char(expires_at at time zone 'UTC','YYYY-MM-DD') as expiry
+      from expert_referral_reward_grants where id=${grant}`);
+    expect(result.rows[0]?.expiry).toBe("2029-02-28");
+  });
+
   it("creates the reviewed empty relations and fail-closed controls", async () => {
     const relations = await testDb!.db.execute<{ relationName: string }>(sql`
       select table_name as "relationName"

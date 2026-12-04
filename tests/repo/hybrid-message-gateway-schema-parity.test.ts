@@ -147,6 +147,13 @@ describe("B1 schema/migration parity", () => {
         tag: "0099_focus_group_consultations",
         breakpoints: true,
       },
+      {
+        idx: 100,
+        version: "7",
+        when: 1793152800031,
+        tag: "0100_focus_group_benefit_terms",
+        breakpoints: true,
+      },
     ]);
   });
   it("mirrors every B3 policy numeric and derived-cost bound in Drizzle", () => {
