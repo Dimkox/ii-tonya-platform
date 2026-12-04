@@ -15,6 +15,8 @@ async function setup() {
     listFocusGroupConsultations: vi
       .fn<(after: string | null) => Promise<string>>()
       .mockResolvedValue("User ID: 123"),
+    setFocusQuota: vi.fn(async () => true),
+    assignFocusQuota: vi.fn(async () => true),
     requestOnboarding: vi
       .fn<(target: string, actor: string) => Promise<boolean>>()
       .mockResolvedValue(true),
@@ -61,6 +63,8 @@ async function setup() {
     inject,
     callback,
     requestOnboarding: capability.requestOnboarding,
+    setFocusQuota: capability.setFocusQuota,
+    assignFocusQuota: capability.assignFocusQuota,
     decidePayout: capability.decidePayout,
     payoutStatus: capability.payoutStatus,
   };
@@ -317,5 +321,29 @@ it("exposes consultation recovery only to the manager in their private staff cha
     });
   } finally {
     await s.app.close();
+  }
+});
+
+it("limits FG category and capacity changes to configured managers in the working group", async () => {
+  const { app, inject, setFocusQuota, assignFocusQuota } = await setup();
+  try {
+    const send = (text: string, user = 456, group = -1001) =>
+      inject({
+        message: {
+          chat: { ...chat, id: group },
+          from: { id: user, is_bot: false },
+          text,
+        },
+      });
+    await send("/fg_quota 15 Психологи", 999);
+    await send("/fg_quota 15 Психологи", 456, -2001);
+    await send("/fg_quota 16 Психологи");
+    expect(setFocusQuota).not.toHaveBeenCalled();
+    await send("/fg_quota 15 Психологи");
+    expect(setFocusQuota).toHaveBeenCalledWith("Психологи", 15, "456");
+    await send("/fg_category 900 Психологи");
+    expect(assignFocusQuota).toHaveBeenCalledWith("Психологи", "900", "456");
+  } finally {
+    await app.close();
   }
 });

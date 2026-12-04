@@ -28,6 +28,17 @@ export interface LmStaffCapability {
     reason: string | null,
   ) => Promise<boolean>;
   listFocusGroupConsultations?: (after: string | null) => Promise<string>;
+  listAnnulledFocusSeats?: (after: string) => Promise<string[]>;
+  setFocusQuota?: (
+    category: string,
+    capacity: number,
+    actor: string,
+  ) => Promise<boolean>;
+  assignFocusQuota?: (
+    category: string,
+    target: string,
+    actor: string,
+  ) => Promise<boolean>;
   requestOnboarding?: (target: string, actor: string) => Promise<boolean>;
   payoutStatus(id: string): Promise<string | undefined>;
   markPaid(id: string, actor: string): Promise<boolean>;
@@ -191,6 +202,61 @@ export const lmStaffRoutes: FastifyPluginAsync<{
         text,
         protect_content: true,
       });
+      if (!cb && typeof message.text === "string") {
+        const page =
+          /^\/fg_overdue(?:@ii_tonya_staff_bot)?(?: ([1-9]\d{0,15}))?$/u.exec(
+            message.text,
+          );
+        if (page && c.listAnnulledFocusSeats) {
+          const ids = await c.listAnnulledFocusSeats(page[1] ?? "0");
+          return say(
+            ids.length
+              ? "Места аннулированы. Сверьте первый взнос и оформите решение о возврате или переносе в учёте. Telegram ID: " +
+                  ids.join(", ") +
+                  (ids.length === 20
+                    ? "\nПродолжение: /fg_overdue " + ids.at(-1)
+                    : "")
+              : "Аннулированных мест на этой странице нет.",
+          );
+        }
+        const quota =
+          /^\/fg_quota(?:@ii_tonya_staff_bot)? (1[0-5]) ([\p{L}\p{N}][\p{L}\p{N} -]{0,63})$/u.exec(
+            message.text,
+          );
+        if (quota && c.setFocusQuota)
+          return say(
+            (await c.setFocusQuota(quota[2]!.trim(), Number(quota[1]), actorId))
+              ? "Квота категории сохранена."
+              : "Квота меньше числа занятых мест.",
+          );
+        const category =
+          /^\/fg_category(?:@ii_tonya_staff_bot)? ([1-9]\d{0,15}) ([\p{L}\p{N}][\p{L}\p{N} -]{0,63})$/u.exec(
+            message.text,
+          );
+        if (
+          category &&
+          c.assignFocusQuota &&
+          Number.isSafeInteger(Number(category[1]))
+        )
+          return say(
+            (await c.assignFocusQuota(
+              category[2]!.trim(),
+              category[1]!,
+              actorId,
+            ))
+              ? "Категория участника сохранена."
+              : "Проверьте участника, категорию и действующую бронь.",
+          );
+        if (
+          /^\/fg_(?:category|quota)(?:@ii_tonya_staff_bot)?(?: |$)/u.test(
+            message.text,
+          ) &&
+          c.setFocusQuota
+        )
+          return say(
+            "Настроить места: /fg_quota 15 Название категории\nНазначить участнику: /fg_category Telegram_ID Название категории",
+          );
+      }
       if (!cb && c.decideFocusGroupPayout && typeof message.text === "string") {
         const decision = new RegExp(
           "^/fg_(paid|defer)(?:@ii_tonya_staff_bot)? (" +

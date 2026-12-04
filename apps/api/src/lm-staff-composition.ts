@@ -83,6 +83,34 @@ function getStaffComposition(
                 after,
                 promo.messagingConsentPolicyVersion,
               ),
+            async listAnnulledFocusSeats(after: string) {
+              const result = await db.execute<{
+                id: string;
+              }>(sql`select m.telegram_user_id::text as id from focus_group_quota_assignments a
+                join focus_group_members m on m.id=a.member_id where a.bot_key=${promo.botKey} and a.annulled_at is not null
+                and m.telegram_user_id>${after}::bigint order by m.telegram_user_id limit 20`);
+              return result.rows.map((row) => row.id);
+            },
+            async setFocusQuota(
+              category: string,
+              capacity: number,
+              actor: string,
+            ) {
+              const result = await db.execute<{ saved: boolean }>(
+                sql`select fg_set_quota(${promo.botKey},${category},${capacity}::integer,${actor}::bigint) as saved`,
+              );
+              return result.rows[0]?.saved === true;
+            },
+            async assignFocusQuota(
+              category: string,
+              target: string,
+              actor: string,
+            ) {
+              const result = await db.execute<{ saved: boolean }>(
+                sql`select fg_assign_quota(${promo.botKey},${target}::bigint,${category},${actor}::bigint) as saved`,
+              );
+              return result.rows[0]?.saved === true;
+            },
             async decideFocusGroupPayout(
               batch: string,
               action: "paid" | "defer",
@@ -209,6 +237,7 @@ export function createLmComposition(
             );
         }
         if (Date.now() >= payoutCheckAfter) {
+          await db.execute(sql`select fg_annul_overdue(${scope.botKey})`);
           await db.execute(sql`select fg_run_daily_payouts(${scope.botKey})`);
           await db.execute(
             sql`select fg_queue_installment_reminders(${scope.botKey},clock_timestamp())`,

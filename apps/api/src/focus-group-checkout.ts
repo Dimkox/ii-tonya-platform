@@ -12,7 +12,18 @@ import {
 import type { FocusGroupCheckout } from "./focus-group-invitation.js";
 import type { LmInput } from "./lm-promo-dialog.js";
 
+class UnregisteredFocusGroupPayer extends Error {}
+
 const selectionMessages = new Map([
+  [
+    "fg_category_required",
+    "Перед оплатой менеджер фокус-группы должен подтвердить вашу категорию. Сообщите ему ваш Telegram ID.",
+  ],
+  ["fg_category_full", "Все места в вашей категории заняты."],
+  [
+    "fg_quota_reconciliation",
+    "Менеджер проверяет ранее созданные платежи. Вернитесь к оплате позже.",
+  ],
   ["fg_payment_window_closed", "Срок оплаты фокус-группы истёк."],
   [
     "fg_first_installment_required",
@@ -57,7 +68,7 @@ export function focusGroupCheckoutForBot(
             attempt_key: string | null;
             provider_payment_id: string | null;
           }>(
-            sql`select id, amount_minor::text, provider_payment_id, attempt, attempt_key from fg_reserve_payment(
+            sql`select id, amount_minor::text, provider_payment_id, attempt, attempt_key from fg_reserve_quota_payment(
           ${scopeKey}, ${input.telegramUserId}::bigint, ${plan}, ${installment}::smallint)`,
           )
         ).rows[0];
@@ -65,9 +76,11 @@ export function focusGroupCheckoutForBot(
         const owner = await tx.execute<{ payer: string | null }>(
           sql`select fg_bind_checkout_payer(${row.id}::uuid, ${scopeKey}, ${input.telegramUserId}::bigint) as payer`,
         );
-        return owner.rows[0]?.payer ? row : null;
+        if (!owner.rows[0]?.payer) throw new UnregisteredFocusGroupPayer();
+        return row;
       })
       .catch((failure: unknown) => {
+        if (failure instanceof UnregisteredFocusGroupPayer) return null;
         const cause =
           failure instanceof Error && failure.cause instanceof Error
             ? failure.cause
@@ -102,6 +115,25 @@ export function focusGroupCheckoutForBot(
         text: `Укажите почту для кассового чека. Отправьте команду ниже в этом личном чате, заменив адрес на свой. Мы передадим его ЮKassa для отправки чека.\n\n/fg_receipt ${installment === 2 ? "second" : plan} name@example.ru`,
         buttons: [],
       };
+    try {
+      await db.execute(
+        sql`select fg_begin_dispatch(${intent.id}::uuid,${intent.attempt}::integer)`,
+      );
+    } catch (failure) {
+      const cause = failure instanceof Error ? failure.cause : undefined;
+      if (
+        !(cause instanceof Error) ||
+        !("code" in cause) ||
+        cause.code !== "P0001"
+      )
+        throw failure;
+      const text =
+        cause.message === "fg_hold_expired"
+          ? "Время брони места истекло. Выберите способ оплаты ещё раз."
+          : selectionMessages.get(cause.message);
+      if (!text) throw failure;
+      return { kind: "message", text, buttons: [] };
+    }
     const checkout = await createFocusGroupCheckout(
       config.client,
       config.mode,
@@ -173,7 +205,11 @@ export function focusGroupPaymentWebhook(
       refundPaymentHint?: string,
     ): Promise<"complete" | "absent" | "pending"> {
       const isRefund = notification.event === "refund.succeeded";
-      if (!isRefund && notification.event !== "payment.succeeded")
+      if (
+        !isRefund &&
+        notification.event !== "payment.succeeded" &&
+        notification.event !== "payment.canceled"
+      )
         return "absent";
       const paymentId = isRefund ? refundPaymentHint : notification.object.id;
       if (!paymentId) return "absent";
@@ -210,6 +246,11 @@ export function focusGroupPaymentWebhook(
           });
         },
       );
+      if (result === "canceled" && notification.event === "payment.canceled") {
+        await db.execute(sql`update focus_group_payment_intents set attempt=attempt+1, attempt_key=gen_random_uuid(), provider_payment_id=null
+          where id=${intent.id}::uuid and provider_payment_id=${paymentId} and captured_at is null`);
+        return "complete";
+      }
       if (result !== "captured") return "pending";
       return "complete";
     },

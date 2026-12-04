@@ -62,6 +62,9 @@ it.each([
   ["fg_first_installment_required", "первого взноса"],
   ["fg_payment_plan_conflict", "ранее выбранный"],
   ["fg_member_required", "приглашение"],
+  ["fg_category_required", "категорию"],
+  ["fg_category_full", "заняты"],
+  ["fg_quota_reconciliation", "проверяет"],
 ])(
   "explains an unavailable selection without contacting the provider: %s",
   async (message, expected) => {
@@ -143,3 +146,32 @@ it.each(["full", "split"] as const)(
     expect(client.createPayment).not.toHaveBeenCalled();
   },
 );
+it("rotates only the locally bound attempt after an authenticated terminal cancellation", async () => {
+  const execute = vi
+    .fn()
+    .mockResolvedValueOnce({
+      rows: [{ id: "intent", amount_minor: "2500000" }],
+    })
+    .mockResolvedValue({ rows: [] });
+  const getPayment = vi.fn(async () => ({
+    id: "bound",
+    test: true,
+    status: "canceled",
+    paid: false,
+    metadata: { purpose: "focus_group", operation_id: "intent" },
+    amount: { value: "25000.00", currency: "RUB" },
+  }));
+  const handler = focusGroupPaymentWebhook({ execute } as never, {
+    mode: "test",
+    client: { getPayment } as never,
+  });
+  expect(
+    await handler.handle({
+      type: "notification",
+      event: "payment.canceled",
+      object: { id: "bound" },
+    }),
+  ).toBe("complete");
+  expect(getPayment).toHaveBeenCalledWith("bound");
+  expect(execute).toHaveBeenCalledTimes(2);
+});

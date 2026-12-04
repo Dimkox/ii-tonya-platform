@@ -145,15 +145,19 @@ export const SANDBOX_PAYMENT_ALLOWED_RELATIONS = new Set([
 ]);
 
 export const EXPERT_RESIDENCY_ALLOWED_MIGRATION_PATHS = new Set([
+  "packages/db/migrations/0101_focus_group_category_quota.sql",
   "packages/db/migrations/0100_focus_group_benefit_terms.sql",
   "packages/db/migrations/0099_focus_group_consultations.sql",
   "packages/db/migrations/0098_focus_group_sales_manager.sql",
+  "packages/db/migrations/meta/0101_snapshot.json",
   "packages/db/migrations/meta/0100_snapshot.json",
   "packages/db/migrations/meta/0099_snapshot.json",
   "packages/db/migrations/meta/0098_snapshot.json",
+  "packages/db/migrations/state/0101_manifest.json",
   "packages/db/migrations/state/0100_manifest.json",
   "packages/db/migrations/state/0099_manifest.json",
   "packages/db/migrations/state/0098_manifest.json",
+  "packages/db/migrations/state/0101_sql_objects.json",
   "packages/db/migrations/state/0100_sql_objects.json",
   "packages/db/migrations/state/0099_sql_objects.json",
   "packages/db/migrations/state/0098_sql_objects.json",
@@ -656,11 +660,11 @@ const approvedPaymentBoundaryPaths = new Set([
 const approvedPaymentBoundaryHashes = new Map([
   [
     "packages/integrations/src/yookassa/focus-group-payment.ts",
-    "658a8378a96c216cdb971f93fe1af9ba04ca3add8759caecdffeda258d98bc5b",
+    "ff5e47cf5b0e08d90123c78f40bd2fa578772c9eed800db35d3a8c7536a82806",
   ],
   [
     "packages/db/src/schema/focus-group.ts",
-    "76479d25c850568253c71f37269776389427c0a3074ab5b664c4539779e2eff7",
+    "c4bb84b3631bb55b6187518cd925f57c1794459fe02ab6e6c617f861122966ae",
   ],
   [
     "apps/api/src/focus-group-payment-options.ts",
@@ -1597,6 +1601,10 @@ const approvedDependencySpecifiers = new Map([
 ]);
 const approvedMigrationHashes = new Map([
   [
+    "packages/db/migrations/0101_focus_group_category_quota.sql",
+    "139d1e99f164ee0c724a885c45e20edcdabb55f95bdc599e384dab77ad8355b7",
+  ],
+  [
     "packages/db/migrations/0100_focus_group_benefit_terms.sql",
     "8834c31533facd04286d9223a8b093503d5c0ee1a78bdc678c0b4394cd84c13a",
   ],
@@ -1607,6 +1615,10 @@ const approvedMigrationHashes = new Map([
   [
     "packages/db/migrations/0098_focus_group_sales_manager.sql",
     "af47f8adaceadfb59c09880defac7064feb5a29aec2648a35a5c49551cdf5262",
+  ],
+  [
+    "packages/db/migrations/meta/0101_snapshot.json",
+    "28efbfb7e8c27c02de0d29d73f482e3630be44d8ffb0701f175366128fdd7d95",
   ],
   [
     "packages/db/migrations/meta/0100_snapshot.json",
@@ -1621,6 +1633,10 @@ const approvedMigrationHashes = new Map([
     "fd9319af40ec9073a809c929471fe8ea0153daea37a5f532e39f57721d84f479",
   ],
   [
+    "packages/db/migrations/state/0101_manifest.json",
+    "f95c99f6285c3549cb599f769bccabfd0788a3d8bc910a6470bd79242b29c46a",
+  ],
+  [
     "packages/db/migrations/state/0100_manifest.json",
     "b8c1c283ac801fe59096eee442f1910a8ab4f9de35b02d54fce7fb98e6a95cea",
   ],
@@ -1631,6 +1647,10 @@ const approvedMigrationHashes = new Map([
   [
     "packages/db/migrations/state/0098_manifest.json",
     "9dcb27796af0fb6460a72fd511a7e906caa656141b61d1336b992621f176f903",
+  ],
+  [
+    "packages/db/migrations/state/0101_sql_objects.json",
+    "75a2389f961f38e8004eda2ee9da9fff6e22b7b28bd39759a957bcc308a44047",
   ],
   [
     "packages/db/migrations/state/0100_sql_objects.json",
@@ -2763,7 +2783,7 @@ const approvedMigrationHashes = new Map([
   ],
   [
     "packages/db/migrations/meta/_journal.json",
-    "28ba1d31c8b1f1078afe7ebd39f4e6465e476680d38b35f41ce7c50e7725c83e",
+    "e9575945a077b9723310b8d0f8f2b2dba1a47f610352efd4517b378b5ce68c02",
   ],
   [
     "packages/db/migrations/meta/0000_snapshot.json",
@@ -2875,7 +2895,7 @@ const approvedMigrationHashes = new Map([
   ],
   [
     "packages/db/migrations/meta/_journal.json",
-    "28ba1d31c8b1f1078afe7ebd39f4e6465e476680d38b35f41ce7c50e7725c83e",
+    "e9575945a077b9723310b8d0f8f2b2dba1a47f610352efd4517b378b5ce68c02",
   ],
   [
     "packages/db/migrations/0091_expert_service_offer.sql",
@@ -2916,6 +2936,9 @@ const approvedDatabaseRelations = new Set([
   "focus_group_payout_items",
   "focus_group_payout_runs",
   "focus_group_pending_installments",
+  "focus_group_quota_assignments",
+  "focus_group_quota_categories",
+  "focus_group_quota_legacy",
   "focus_group_refunds",
   "focus_group_sale_notices",
   "focus_group_sales_commissions",
@@ -4129,9 +4152,11 @@ export function isApprovedLargeScopeArtifact(
   read: () => string,
 ): boolean {
   const approvedSizes = new Map<string, number>([
+    ["packages/db/migrations/meta/0101_snapshot.json", 1300144],
     ["packages/db/migrations/meta/0100_snapshot.json", 1293829],
     ["packages/db/migrations/meta/0099_snapshot.json", 1292963],
     ["packages/db/migrations/meta/0098_snapshot.json", 1286997],
+    ["packages/db/migrations/state/0101_sql_objects.json", 2075593],
     ["packages/db/migrations/state/0100_sql_objects.json", 2054654],
     ["packages/db/migrations/state/0099_sql_objects.json", 2049510],
     ["packages/db/migrations/state/0098_sql_objects.json", 2043118],

@@ -18,7 +18,10 @@ export async function reconcileFocusGroupPayment(
     BigInt(payment.amount.value.replace(".", "")) !== intent.amountMinor
   )
     throw new Error("fg_provider_binding_mismatch");
-  if (payment.status === "canceled") return "canceled";
+  if (payment.status === "canceled") {
+    if (payment.paid) throw new Error("fg_provider_cancellation_invalid");
+    return "canceled";
+  }
   if (payment.status !== "succeeded") return "pending";
   if (
     !payment.paid ||

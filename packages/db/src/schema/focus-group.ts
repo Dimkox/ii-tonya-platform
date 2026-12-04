@@ -126,6 +126,7 @@ export const focusGroupPaymentIntents = pgTable(
     payerUserId: uuid("payer_user_id"),
     providerPaymentId: text("provider_payment_id"),
     attemptKey: uuid("attempt_key"),
+    dispatchStartedAt: timestamp("dispatch_started_at", { withTimezone: true }),
     attempt: integer("attempt").notNull().default(1),
     capturedAt: timestamp("captured_at", { withTimezone: true }),
   },
@@ -494,3 +495,62 @@ export const focusGroupConsultations = pgTable(
     ),
   ],
 );
+export const focusGroupQuotaCategories = pgTable(
+  "focus_group_quota_categories",
+  {
+    botKey: text("bot_key").notNull(),
+    category: text().notNull(),
+    capacity: integer().notNull(),
+    configuredBy: bigint("configured_by", { mode: "bigint" }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.botKey, t.category] }),
+    check(
+      "focus_group_quota_categories_category_check",
+      sql`length(${t.category}) between 1 and 64 and ${t.category}=btrim(${t.category})`,
+    ),
+    check(
+      "focus_group_quota_categories_capacity_check",
+      sql`${t.capacity} between 10 and 15`,
+    ),
+    check(
+      "focus_group_quota_categories_configured_by_check",
+      sql`${t.configuredBy}>0`,
+    ),
+  ],
+);
+export const focusGroupQuotaAssignments = pgTable(
+  "focus_group_quota_assignments",
+  {
+    memberId: uuid("member_id")
+      .primaryKey()
+      .references(() => focusGroupMembers.id),
+    botKey: text("bot_key").notNull(),
+    category: text().notNull(),
+    assignedBy: bigint("assigned_by", { mode: "bigint" }).notNull(),
+    heldUntil: timestamp("held_until", { withTimezone: true }),
+    annulledAt: timestamp("annulled_at", { withTimezone: true }),
+    refundedAt: timestamp("refunded_at", { withTimezone: true }),
+    dispatchedAt: timestamp("dispatched_at", { withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({
+      name: "focus_group_quota_assignments_bot_key_category_fkey",
+      columns: [t.botKey, t.category],
+      foreignColumns: [
+        focusGroupQuotaCategories.botKey,
+        focusGroupQuotaCategories.category,
+      ],
+    }),
+    check(
+      "focus_group_quota_assignments_assigned_by_check",
+      sql`${t.assignedBy}>0`,
+    ),
+    index("fg_quota_assignments_category_idx").on(t.botKey, t.category),
+  ],
+);
+export const focusGroupQuotaLegacy = pgTable("focus_group_quota_legacy", {
+  memberId: uuid("member_id")
+    .primaryKey()
+    .references(() => focusGroupMembers.id),
+});

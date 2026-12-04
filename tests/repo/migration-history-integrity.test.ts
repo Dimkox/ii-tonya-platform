@@ -267,7 +267,10 @@ const HAND_SQL_FUNCTIONS = [
   "expert_sales_receipt_authority",
   "expert_sales_selection_source",
   "fg_accrue_lead_manager",
+  "fg_annul_overdue",
   "fg_archive_sales_managers",
+  "fg_assign_quota",
+  "fg_begin_dispatch",
   "fg_bind_checkout_payer",
   "fg_bind_provider_payment",
   "fg_bonus_expiry",
@@ -276,6 +279,7 @@ const HAND_SQL_FUNCTIONS = [
   "fg_decide_payout",
   "fg_decline_offer",
   "fg_enter_offer",
+  "fg_first_enrollment_deadline",
   "fg_has_bonus_term",
   "fg_has_interview_access",
   "fg_installments_current",
@@ -286,17 +290,24 @@ const HAND_SQL_FUNCTIONS = [
   "fg_prepare_manager_payout",
   "fg_queue_installment_reminders",
   "fg_queue_sale_notice",
+  "fg_quota_cancel_observed",
+  "fg_quota_refund_observed",
   "fg_record_provider_capture",
   "fg_record_provider_refund",
   "fg_register_sales_manager",
+  "fg_release_refunded_quota",
   "fg_reminder_stage",
   "fg_request_onboarding",
   "fg_reserve_payment",
+  "fg_reserve_payment_terms",
+  "fg_reserve_quota_payment",
+  "fg_reset_quota_on_cancel",
   "fg_run_daily_payouts",
   "fg_sale_notice_eligible",
   "fg_second_deadline",
   "fg_set_coupon_expiry",
   "fg_set_expert_reward_expiry",
+  "fg_set_quota",
   "hashtags_synonyms_valid",
   "lm_accrue",
   "lm_attribute",
@@ -600,6 +611,9 @@ const HAND_SQL_TRIGGERS = [
   "fg_coupon_term",
   "fg_expert_reward_term",
   "fg_lead_manager_on_capture",
+  "fg_quota_cancel_observed",
+  "fg_quota_refund_observed",
+  "fg_reset_quota_on_cancel",
   "fg_sale_notice_on_capture",
   "human_escalations_append_only",
   "human_escalations_transition_integrity",
@@ -803,7 +817,7 @@ describe("migration history integrity", () => {
         .filter((entry) => existsSync(snapshotPath(entry.idx)))
         .map((entry) => entry.idx),
     );
-    expect(newest).toBe(100);
+    expect(newest).toBe(101);
     expect(newest).toBeLessThanOrEqual(
       Math.max(...journal.entries.map((entry) => entry.idx)),
     );
@@ -942,8 +956,8 @@ describe("migration history integrity", () => {
       { tables: declared.size, onlyDeclared, onlyMigrated },
       "every pgTable must be created by a migration and every migrated table must be declared",
     ).toEqual({ tables: migrated.size, onlyDeclared: [], onlyMigrated: [] });
-    // Migration 0099 adds organic invitations and consultations.
-    expect(declared.size).toBe(307);
+    // Migration 0101 adds three focus-group quota relations.
+    expect(declared.size).toBe(310);
   });
 });
 
@@ -1188,9 +1202,39 @@ it("binds the focus-group benefit terms to the preceding catalogue and the payer
   for (const [table, constraint] of [
     ["client_coupon_grants", "client_coupon_grants_expiry"],
     ["expert_referral_reward_grants", "expert_reward_grant_expiry_exact"],
-  ]) {
+  ] as const) {
     expect(
       snapshot.tables[`public.${table}`].checkConstraints[constraint].value,
     ).toContain("fg_bonus_expiry");
   }
+});
+
+it("binds the focus-group quota catalogue to the benefits snapshot and the replayed SQL", () => {
+  const read = (path: string) =>
+    JSON.parse(readFileSync(`${MIGRATIONS}/${path}`, "utf8"));
+  const sha = (path: string) =>
+    createHash("sha256")
+      .update(readFileSync(`${MIGRATIONS}/${path}`))
+      .digest("hex");
+  const snapshot = read("meta/0101_snapshot.json");
+  const manifest = read("state/0101_manifest.json");
+  expect(manifest.migrations.slice(0, -1)).toEqual(
+    read("state/0100_manifest.json").migrations,
+  );
+  expect(manifest.migrations.at(-1)).toEqual({
+    idx: 101,
+    tag: "0101_focus_group_category_quota",
+    sha256: sha("0101_focus_group_category_quota.sql"),
+  });
+  expect(manifest.snapshotSha256).toBe(sha("meta/0101_snapshot.json"));
+  expect(manifest.sqlObjectsSha256).toBe(sha("state/0101_sql_objects.json"));
+  expect(snapshot.prevId).toBe(read("meta/0100_snapshot.json").id);
+  expect(
+    snapshot.tables["public.focus_group_quota_assignments"].columns.member_id
+      .primaryKey,
+  ).toBe(true);
+  expect(
+    snapshot.tables["public.focus_group_quota_categories"].compositePrimaryKeys
+      .focus_group_quota_categories_pkey.columns,
+  ).toEqual(["bot_key", "category"]);
 });

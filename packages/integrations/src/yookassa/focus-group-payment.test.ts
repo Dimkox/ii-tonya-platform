@@ -27,6 +27,7 @@ it("records the provider capture timestamp of a matched installment", async () =
   expect(record).toHaveBeenCalledWith(payment.capturedAt);
 });
 it.each([
+  { status: "canceled" as const, paid: true },
   { test: false },
   { paid: false },
   { id: "different" },
