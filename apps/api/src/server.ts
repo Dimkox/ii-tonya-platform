@@ -895,6 +895,13 @@ export const createDefaultLifecycle = (
           )
         : undefined;
 
+    const focusGroupPayment =
+      options.yookassaWebhook &&
+      config.expertApplicant?.focusGroupEnabled &&
+      options.focusGroupCheckout
+        ? focusGroupPaymentWebhook(db, options.focusGroupCheckout)
+        : undefined;
+
     return {
       config,
       ...(lm?.staff ? { lmStaff: lm.staff } : {}),
@@ -910,15 +917,7 @@ export const createDefaultLifecycle = (
         ? {
             yookassaWebhook: {
               ...options.yookassaWebhook,
-              ...(config.expertApplicant?.focusGroupEnabled &&
-              options.focusGroupCheckout
-                ? {
-                    focusGroupPayment: focusGroupPaymentWebhook(
-                      db,
-                      options.focusGroupCheckout,
-                    ),
-                  }
-                : {}),
+              ...(focusGroupPayment ? { focusGroupPayment } : {}),
               ...(options.publicExpertRuntime
                 ? { publicPayment: options.publicExpertRuntime }
                 : {}),
@@ -1075,10 +1074,15 @@ export const createDefaultLifecycle = (
           const state = await checkDbReadiness(db);
           return {
             ...state,
-            // Selarti and Telegram now have live boundaries; others stay off.
             adapters: Object.entries(config.integrations).every(
               ([name, value]) =>
-                name === "selarti" || name === "telegram" || value === false,
+                value === false ||
+                name === "selarti" ||
+                name === "telegram" ||
+                (name === "payments" &&
+                  config.features.yookassa === true &&
+                  config.expertApplicant?.focusGroupCheckoutEnabled === true &&
+                  focusGroupPayment !== undefined),
             ),
           };
         },
