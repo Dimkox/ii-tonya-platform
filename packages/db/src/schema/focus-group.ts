@@ -413,3 +413,79 @@ export const focusGroupInstallmentReminders = pgTable(
     ),
   ],
 );
+
+export const focusGroupOrganicOffers = pgTable(
+  "focus_group_organic_offers",
+  {
+    botKey: text("bot_key").notNull(),
+    userId: uuid("user_id").notNull(),
+    attemptedAt: timestamp("attempted_at", { withTimezone: true }).notNull(),
+    retryAt: timestamp("retry_at", { withTimezone: true }),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({
+      name: "focus_group_organic_offers_pkey",
+      columns: [t.botKey, t.userId],
+    }),
+    foreignKey({
+      name: "focus_group_organic_offers_user_id_fkey",
+      columns: [t.userId],
+      foreignColumns: [users.id],
+    }).onDelete("cascade"),
+    check(
+      "focus_group_organic_offers_bot_key_check",
+      sql`length(bot_key) >= 1 AND length(bot_key) <= 128`,
+    ),
+    check(
+      "focus_group_organic_offers_check",
+      sql`isfinite(attempted_at) AND (retry_at IS NULL OR isfinite(retry_at) AND retry_at > attempted_at)`,
+    ),
+    check(
+      "focus_group_organic_offers_check1",
+      sql`delivered_at IS NULL OR isfinite(delivered_at) AND delivered_at >= attempted_at AND retry_at IS NULL`,
+    ),
+  ],
+);
+
+export const focusGroupConsultations = pgTable(
+  "focus_group_consultations",
+  {
+    memberId: uuid("member_id").primaryKey().notNull(),
+    kind: text("kind").notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true })
+      .default(sql`clock_timestamp()`)
+      .notNull(),
+    attemptedAt: timestamp("attempted_at", { withTimezone: true }),
+    retryAt: timestamp("retry_at", { withTimezone: true }),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({
+      name: "focus_group_consultations_member_id_fkey",
+      columns: [t.memberId],
+      foreignColumns: [focusGroupMembers.id],
+    }).onDelete("cascade"),
+    index("focus_group_consultations_pending_idx")
+      .on(t.requestedAt, t.memberId)
+      .where(
+        sql`delivered_at IS NULL AND (attempted_at IS NULL OR retry_at IS NOT NULL)`,
+      ),
+    check(
+      "focus_group_consultations_kind_check",
+      sql`kind = ANY (ARRAY['fg_interest_self_service'::text, 'fg_question_manager'::text])`,
+    ),
+    check(
+      "focus_group_consultations_check",
+      sql`isfinite(requested_at) AND (attempted_at IS NULL OR isfinite(attempted_at) AND attempted_at >= requested_at)`,
+    ),
+    check(
+      "focus_group_consultations_check1",
+      sql`retry_at IS NULL OR attempted_at IS NOT NULL AND isfinite(retry_at) AND retry_at > attempted_at`,
+    ),
+    check(
+      "focus_group_consultations_check2",
+      sql`delivered_at IS NULL OR attempted_at IS NOT NULL AND isfinite(delivered_at) AND delivered_at >= attempted_at AND retry_at IS NULL`,
+    ),
+  ],
+);

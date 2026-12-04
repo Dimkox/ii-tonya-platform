@@ -88,6 +88,7 @@ it.each([
 it("opens the normal waitlist registration for an invited payer without an active identity", async () => {
   const execute = vi
     .fn()
+    .mockResolvedValueOnce({ rows: [{ missing_interest: false }] })
     .mockResolvedValueOnce({
       rows: [
         {
@@ -116,3 +117,29 @@ it("opens the normal waitlist registration for an invited payer without an activ
   ]);
   expect(response.text).toContain("/start");
 });
+
+it.each(["full", "split"] as const)(
+  "refuses an unrequested organic %s payment before reservation or provider calls",
+  async (plan) => {
+    const execute = vi
+      .fn()
+      .mockResolvedValue({ rows: [{ missing_interest: true }] });
+    const db = {
+      transaction: async (
+        work: (t: { execute: typeof execute }) => Promise<unknown>,
+      ) => work({ execute }),
+    };
+    const client = { createPayment: vi.fn() };
+    const payment = focusGroupCheckoutForBot(db as never, "scope", {
+      client,
+    } as never);
+    const message = await payment({ telegramUserId: "42" } as never)(
+      plan,
+      1,
+      "expert@example.org",
+    );
+    expect(message.text).toContain("Хочу в Фокус-группу");
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(client.createPayment).not.toHaveBeenCalled();
+  },
+);

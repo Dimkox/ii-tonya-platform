@@ -27,6 +27,7 @@ export interface LmStaffCapability {
     actor: string,
     reason: string | null,
   ) => Promise<boolean>;
+  listFocusGroupConsultations?: (after: string | null) => Promise<string>;
   requestOnboarding?: (target: string, actor: string) => Promise<boolean>;
   payoutStatus(id: string): Promise<string | undefined>;
   markPaid(id: string, actor: string): Promise<boolean>;
@@ -119,6 +120,30 @@ export const lmStaffRoutes: FastifyPluginAsync<{
       const message = cb?.message ?? b.message;
       const actor = cb?.from ?? b.message?.from;
       const actorId = String(actor?.id);
+      if (
+        !cb &&
+        c.listFocusGroupConsultations &&
+        c.managerIds.size === 1 &&
+        c.managerIds.has(actorId) &&
+        !actor?.is_bot &&
+        message?.chat?.type === "private" &&
+        String(message.chat.id) === actorId &&
+        typeof message.text === "string"
+      ) {
+        const page = message.text.match(
+          new RegExp("^/fg_leads(?: (" + uuid + "))?$", "u"),
+        );
+        if (page) {
+          if (!limiter.consume(actorId, 30, 60000))
+            return reply.code(429).send({ error: "rate_limited" });
+          return {
+            method: "sendMessage",
+            chat_id: actorId,
+            protect_content: true,
+            text: await c.listFocusGroupConsultations(page[1] ?? null),
+          };
+        }
+      }
       if (
         !cb &&
         c.cardFormLink &&

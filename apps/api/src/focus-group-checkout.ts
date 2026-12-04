@@ -39,6 +39,16 @@ export function focusGroupCheckoutForBot(
   return (input) => async (plan, installment, receiptEmail) => {
     const intent = await db
       .transaction(async (tx) => {
+        const gate = await tx.execute<{
+          missing_interest: boolean;
+        }>(sql`select exists(
+          select 1 from focus_group_members m where m.bot_key=${scopeKey} and m.telegram_user_id=${input.telegramUserId}::bigint and m.source_type='SELF_SERVICE'
+            and not exists(select 1 from focus_group_consultations l where l.member_id=m.id and l.kind='fg_interest_self_service')
+            and not (${installment}::smallint=2 and exists(select 1 from focus_group_payment_intents first_pay
+              where first_pay.member_id=m.id and first_pay.installment=1 and first_pay.captured_at is not null))
+        ) as missing_interest`);
+        if (gate.rows[0]?.missing_interest !== false)
+          return "Сначала нажмите «Хочу в Фокус-группу», чтобы зарегистрировать интерес.";
         const row = (
           await tx.execute<{
             id: string;

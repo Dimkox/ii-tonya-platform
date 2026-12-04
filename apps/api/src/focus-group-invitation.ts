@@ -1,3 +1,10 @@
+import {
+  managerQuestionButton,
+  organicInterestButton,
+  organicOfferText,
+  partnerOfferText,
+  type FocusGroupContactKind,
+} from "./focus-group-contact-text.js";
 import type { LmResult } from "./lm-promo-dialog.js";
 
 export type FocusGroupCheckout = (
@@ -6,13 +13,57 @@ export type FocusGroupCheckout = (
   receiptEmail?: string,
 ) => Promise<Extract<LmResult, { kind: "message" }>>;
 
+const paymentButtons = [
+  [
+    {
+      text: "Условия участия",
+      url: "https://ii-tonya.ru/oferta#focus-group-appendix",
+    },
+  ],
+  [
+    {
+      text: "Хочу оплатить сразу (48 000 ₽)",
+      callback_data: "fg:pay:full",
+    },
+  ],
+  [
+    {
+      text: "Оплатить в рассрочку (2 x 25 000 ₽)",
+      callback_data: "fg:pay:split",
+    },
+  ],
+];
+
 export async function focusGroupInvitation(
   text: string,
   callback: string | undefined,
   enter: (code: string | null) => Promise<string | null>,
   checkout?: FocusGroupCheckout,
   decline?: () => Promise<boolean>,
+  requestContact?: (kind: FocusGroupContactKind) => Promise<boolean>,
+  publicPartnerName?: () => Promise<string | null>,
+  hasSubmittedInterest?: () => Promise<boolean>,
 ): Promise<Extract<LmResult, { kind: "message" }> | null> {
+  if (
+    requestContact &&
+    (callback === "fg:interest:self" || callback === "fg:interest:manager")
+  ) {
+    const kind =
+      callback === "fg:interest:self"
+        ? "fg_interest_self_service"
+        : "fg_question_manager";
+    const saved = await requestContact(kind);
+    return {
+      kind: "message",
+      text: saved
+        ? "Ваш запрос принят. Менеджер свяжется с вами в Telegram и ответит на вопросы о фокус-группе."
+        : "Запрос сейчас недоступен. Проверьте приглашение и срок набора.",
+      buttons:
+        saved && kind === "fg_interest_self_service" && checkout
+          ? paymentButtons
+          : [],
+    };
+  }
   if (decline && callback === "fg:decline") {
     const waiting = await decline();
     return {
@@ -56,37 +107,25 @@ export async function focusGroupInvitation(
   if (!match && command !== "/start") return null;
   const source = await enter(match?.[1]?.toUpperCase() ?? null);
   if (!source) return null;
-  const welcome =
-    source === "SELF_SERVICE"
-      ? "Приглашаем вас в фокус-группу «ии-Тоня»."
-      : "Добро пожаловать в закрытую фокус-группу «ии-Тоня» по приглашению партнёра!";
+  const organic = source === "SELF_SERVICE";
+  const submitted =
+    organic && hasSubmittedInterest ? await hasSubmittedInterest() : false;
+  const name =
+    !organic && publicPartnerName ? (await publicPartnerName())?.trim() : null;
+  const greeting =
+    name && /^[\p{L}][\p{L}\p{M} .’'-]{0,63}$/u.test(name)
+      ? partnerOfferText.replace(
+          "наш партнёр.",
+          () => "наш партнёр " + name + ".",
+        )
+      : partnerOfferText;
   return {
     kind: "message",
-    text:
-      welcome +
-      "\n\nГод участия стоит 48 000 ₽ при оплате сразу или 50 000 ₽ двумя взносами по 25 000 ₽. Участники получают доступ к чату основателей, приоритетную ручную проверку профиля и хранение бонусов на 18 месяцев. Первый взнос можно внести до конца 25 декабря по Москве.",
+    text: organic ? organicOfferText : greeting,
     buttons: [
-      ...(checkout
-        ? [
-            [
-              {
-                text: "Условия участия",
-                url: "https://ii-tonya.ru/oferta#focus-group-appendix",
-              },
-            ],
-            [
-              {
-                text: "Оплатить сразу · 48 000 ₽",
-                callback_data: "fg:pay:full",
-              },
-            ],
-            [
-              {
-                text: "В рассрочку · 2 × 25 000 ₽",
-                callback_data: "fg:pay:split",
-              },
-            ],
-          ]
+      ...(checkout && (!organic || submitted) ? paymentButtons : []),
+      ...(requestContact && (!organic || !submitted)
+        ? [[organic ? organicInterestButton : managerQuestionButton]]
         : []),
       ...(decline
         ? [[{ text: "Не интересно", callback_data: "fg:decline" }]]

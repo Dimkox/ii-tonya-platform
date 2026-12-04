@@ -1,3 +1,10 @@
+import {
+  declineFocusGroupOffer,
+  enterFocusGroupOffer,
+  focusGroupPartnerName,
+  hasFocusGroupInterest,
+  requestFocusGroupContact,
+} from "./focus-group-contacts.js";
 import { focusGroupCheckoutForBot } from "./focus-group-checkout.js";
 import { createLmPromo } from "./lm-promo.js";
 import { focusGroupInvitation } from "./focus-group-invitation.js";
@@ -159,19 +166,19 @@ export function createExpertApplicantComposition(
               focusGroupInvitation(
                 input.text,
                 input.callbackData,
-                async (code) => {
-                  const rows = await db.execute<{ source: string | null }>(
-                    sql`select fg_enter_offer(${scope.botKey}, ${input.telegramUserId}::bigint, ${code}::text) as source`,
-                  );
-                  return rows.rows[0]?.source ?? null;
-                },
+                (code) =>
+                  enterFocusGroupOffer(db, scope, input.telegramUserId, code),
                 focusCheckout?.(input),
-                async () => {
-                  const result = await db.execute<{ waiting: boolean }>(
-                    sql`select fg_decline_offer(${scope.botKey},${input.telegramUserId}::bigint) as waiting`,
-                  );
-                  return result.rows[0]?.waiting === true;
-                },
+                () => declineFocusGroupOffer(db, scope, input.telegramUserId),
+                (kind) =>
+                  requestFocusGroupContact(
+                    db,
+                    scope,
+                    input.telegramUserId,
+                    kind,
+                  ),
+                () => focusGroupPartnerName(db, scope, input.telegramUserId),
+                () => hasFocusGroupInterest(db, scope, input.telegramUserId),
               )
             );
           },

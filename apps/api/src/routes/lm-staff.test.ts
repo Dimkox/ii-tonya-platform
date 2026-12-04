@@ -12,6 +12,9 @@ async function setup() {
   const decide = vi.fn(async () => true);
   const markPaid = vi.fn(async () => true);
   const capability = {
+    listFocusGroupConsultations: vi.fn(
+      async (_after: string | null) => "User ID: 123",
+    ),
     requestOnboarding: vi
       .fn<(target: string, actor: string) => Promise<boolean>>()
       .mockResolvedValue(true),
@@ -287,6 +290,31 @@ it("queues focus group onboarding only for the assigned human in the staff group
     expect(unpaid.json().text).toContain(
       "Участник с подтверждённым первым платежом не найден",
     );
+  } finally {
+    await s.app.close();
+  }
+});
+
+it("exposes consultation recovery only to the manager in their private staff chat", async () => {
+  const s = await setup();
+  const send = (id: number, type: string, chatId: number) =>
+    s.inject({
+      message: {
+        chat: { type, id: chatId },
+        from: { id, is_bot: false },
+        text: "/fg_leads",
+      },
+    });
+  try {
+    expect((await send(999, "private", 999)).json()).toEqual({ ok: true });
+    expect((await send(456, "supergroup", -1001)).json()).toEqual({ ok: true });
+    expect((await send(456, "private", 999)).json()).toEqual({ ok: true });
+    expect((await send(456, "private", 456)).json()).toMatchObject({
+      method: "sendMessage",
+      chat_id: "456",
+      text: "User ID: 123",
+      protect_content: true,
+    });
   } finally {
     await s.app.close();
   }

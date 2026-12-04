@@ -279,6 +279,7 @@ const HAND_SQL_FUNCTIONS = [
   "fg_installments_current",
   "fg_offer_open",
   "fg_offer_source",
+  "fg_organic_offer_recipients",
   "fg_payment_retains_value",
   "fg_prepare_manager_payout",
   "fg_queue_installment_reminders",
@@ -796,7 +797,7 @@ describe("migration history integrity", () => {
         .filter((entry) => existsSync(snapshotPath(entry.idx)))
         .map((entry) => entry.idx),
     );
-    expect(newest).toBe(98);
+    expect(newest).toBe(99);
     expect(newest).toBeLessThanOrEqual(
       Math.max(...journal.entries.map((entry) => entry.idx)),
     );
@@ -935,8 +936,8 @@ describe("migration history integrity", () => {
       { tables: declared.size, onlyDeclared, onlyMigrated },
       "every pgTable must be created by a migration and every migrated table must be declared",
     ).toEqual({ tables: migrated.size, onlyDeclared: [], onlyMigrated: [] });
-    // Migration 0098 adds twelve focus-group tables.
-    expect(declared.size).toBe(305);
+    // Migration 0099 adds organic invitations and consultations.
+    expect(declared.size).toBe(307);
   });
 });
 
@@ -1119,4 +1120,34 @@ it("binds the focus group catalogue to its SQL and preceding snapshot", () => {
     snapshot.tables["public.focus_group_sale_notices"].columns.intent_id
       .primaryKey,
   ).toBe(true);
+});
+
+it("binds the focus group consultation catalogue to its SQL and preceding snapshot", () => {
+  const read = (path: string) =>
+    JSON.parse(readFileSync(`${MIGRATIONS}/${path}`, "utf8"));
+  const sha = (path: string) =>
+    createHash("sha256")
+      .update(readFileSync(`${MIGRATIONS}/${path}`))
+      .digest("hex");
+  const snapshot = read("meta/0099_snapshot.json");
+  const manifest = read("state/0099_manifest.json");
+  expect(manifest.migrations.slice(0, -1)).toEqual(
+    read("state/0098_manifest.json").migrations,
+  );
+  expect(manifest.migrations.at(-1)).toEqual({
+    idx: 99,
+    tag: "0099_focus_group_consultations",
+    sha256: sha("0099_focus_group_consultations.sql"),
+  });
+  expect(manifest.snapshotSha256).toBe(sha("meta/0099_snapshot.json"));
+  expect(manifest.sqlObjectsSha256).toBe(sha("state/0099_sql_objects.json"));
+  expect(snapshot.prevId).toBe(read("meta/0098_snapshot.json").id);
+  expect(
+    snapshot.tables["public.focus_group_consultations"].columns.member_id
+      .primaryKey,
+  ).toBe(true);
+  expect(
+    snapshot.tables["public.focus_group_organic_offers"].compositePrimaryKeys
+      .focus_group_organic_offers_pkey.columns,
+  ).toEqual(["bot_key", "user_id"]);
 });

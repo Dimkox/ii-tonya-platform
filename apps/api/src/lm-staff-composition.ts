@@ -1,3 +1,7 @@
+import {
+  drainFocusGroupContacts,
+  listFocusGroupConsultations,
+} from "./focus-group-contacts.js";
 import { createLmCards } from "./lm-cards.js";
 import { sql } from "drizzle-orm";
 import type { RuntimeConfig } from "@ii-tonya/config";
@@ -72,6 +76,13 @@ function getStaffComposition(
       managerIds: new Set(managers),
       ...(promo.focusGroupEnabled
         ? {
+            listFocusGroupConsultations: (after: string | null) =>
+              listFocusGroupConsultations(
+                db,
+                promo.botKey,
+                after,
+                promo.messagingConsentPolicyVersion,
+              ),
             async decideFocusGroupPayout(
               batch: string,
               action: "paid" | "defer",
@@ -186,6 +197,17 @@ export function createLmComposition(
     ...(cards ? { cards } : {}),
     async drain() {
       if (validated && scope.focusGroupEnabled) {
+        if (validated.staff.managerIds.size === 1) {
+          const [manager] = validated.staff.managerIds;
+          if (manager)
+            await drainFocusGroupContacts(
+              db,
+              scope,
+              destination.promoToken,
+              validated.destination.staffToken,
+              manager,
+            );
+        }
         if (Date.now() >= payoutCheckAfter) {
           await db.execute(sql`select fg_run_daily_payouts(${scope.botKey})`);
           await db.execute(

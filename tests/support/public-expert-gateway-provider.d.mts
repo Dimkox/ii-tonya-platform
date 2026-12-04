@@ -12,6 +12,7 @@ export interface PublicExpertGatewayProvider {
 }
 export function startPublicExpertFuturePostgres(options?: {
   advanceable?: boolean;
+  startsAt?: string;
 }): Promise<PublicExpertFuturePostgres>;
 export function startPublicExpertGatewayProvider(
   connectionString: string,
