@@ -120,7 +120,7 @@ export function dialogueConsentEgressPredicate(
 
 /** Original evidence lookup, next to the sole journal oracle. Projection is only a fence. */
 export function originalClientConsentSql(
-  userId: string,
+  userId: string | SQL,
   purpose: "client_messaging" | "selarti_ai_processing",
 ): SQL {
   const prefix =

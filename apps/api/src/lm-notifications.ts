@@ -324,3 +324,228 @@ export async function deliverLmEvent(
     ...(keyboard ? { reply_markup: keyboard } : {}),
   });
 }
+
+export async function sendFocusGroupOnboardingInvite(
+  token: string,
+  chatId: string,
+  send: typeof fetch = globalThis.fetch,
+): Promise<void> {
+  const receipt = await callBot(send, token, "sendMessage", {
+    chat_id: chatId,
+    protect_content: true,
+    text: "Начинаем настройку вашего профиля! Татьяна лично курирует ваш вход в проект. Давайте шаг за шагом создадим вашу карточку, чтобы Тоня могла рекомендовать вас клиентам.",
+    reply_markup: {
+      inline_keyboard: [
+        [{ text: "Начать заполнение", callback_data: "fg:profile:start" }],
+      ],
+    },
+  });
+  if (
+    !Number.isSafeInteger(receipt.message_id) ||
+    Number(receipt.message_id) <= 0
+  )
+    throw new Error("fg_onboarding_receipt_required");
+}
+
+export async function sendFocusGroupChatInvite(
+  token: string,
+  chatId: string,
+  inviteUrl: string,
+  deadline: string | null,
+  send: typeof fetch = globalThis.fetch,
+): Promise<void> {
+  if (
+    !/^https:\/\/t\.me\/(?:\+|joinchat\/)[A-Za-z0-9_-]{8,128}$/u.test(inviteUrl)
+  )
+    throw new Error("fg_chat_invite_invalid");
+  const receipt = await callBot(send, token, "sendMessage", {
+    chat_id: chatId,
+    protect_content: true,
+    text:
+      (deadline
+        ? `Первый платёж принят! Второй взнос 25 000 ₽ нужно внести до ${deadline} по Москве. `
+        : "Оплата принята! ") +
+      "Добро пожаловать в фокус-группу. Ваша публичная карточка пока скрыта. Татьяна отдельно пригласит вас заполнить профиль.",
+    reply_markup: {
+      inline_keyboard: [[{ text: "Войти в закрытый чат", url: inviteUrl }]],
+    },
+  });
+  if (
+    !Number.isSafeInteger(receipt.message_id) ||
+    Number(receipt.message_id) <= 0
+  )
+    throw new Error("fg_chat_receipt_required");
+}
+
+export async function sendFocusGroupPayoutNotice(
+  token: string,
+  chatId: string,
+  batch: { id: string; manager: string; orders: number; rubles: string },
+  send: typeof fetch = globalThis.fetch,
+) {
+  const receipt = await callBot(send, token, "sendMessage", {
+    chat_id: chatId,
+    protect_content: true,
+    text: `Выплата менеджеру фокус-группы. Telegram ID: ${batch.manager}. Оплаченных заказов: ${batch.orders}. Сумма: ${batch.rubles} ₽. Сверьте реквизиты с подписанным договором.`,
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: "Перевод выполнен", callback_data: `fg:paid:${batch.id}` },
+          { text: "Отложить", callback_data: `fg:defer:${batch.id}` },
+        ],
+      ],
+    },
+  });
+  if (
+    !Number.isSafeInteger(receipt.message_id) ||
+    Number(receipt.message_id) <= 0
+  )
+    throw new Error("fg_payout_notice_receipt_required");
+}
+
+export async function sendFocusGroupInstallmentReminder(
+  token: string,
+  chatId: string,
+  reminder: {
+    recipient: string;
+    participant: string;
+    days: number;
+    deadline: string;
+  },
+  send: typeof fetch = globalThis.fetch,
+) {
+  const staff = reminder.recipient === "staff";
+  const receipt = await callBot(send, token, "sendMessage", {
+    chat_id: chatId,
+    protect_content: true,
+    text:
+      reminder.days === -1
+        ? staff
+          ? `🔴 ПРОСРОЧКА FG: участник ${reminder.participant}. Срок второго взноса истёк.`
+          : "❌ Срок истек. Свяжитесь с менеджером."
+        : (staff ? `Участник фокус-группы ${reminder.participant}. ` : "") +
+          (reminder.days === 1
+            ? "Срок второго взноса истекает завтра."
+            : "До второго взноса осталась неделя.") +
+          ` Сумма 25 000 ₽. Срок оплаты: ${reminder.deadline} по Москве.`,
+    ...(staff
+      ? {}
+      : {
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: "Оплатить сейчас", callback_data: "fg:pay:second" }],
+            ],
+          },
+        }),
+  });
+  if (
+    !Number.isSafeInteger(receipt.message_id) ||
+    Number(receipt.message_id) <= 0
+  )
+    throw new Error("fg_reminder_receipt_required");
+}
+
+export async function sendFocusGroupPaidConfirmation(
+  token: string,
+  chatId: string,
+  rubles: string,
+  send: typeof fetch = globalThis.fetch,
+) {
+  const receipt = await callBot(send, token, "sendMessage", {
+    chat_id: chatId,
+    protect_content: true,
+    text: `Ваша выплата за продажи фокус-группы произведена: ${rubles} ₽. Следующий цикл начислений запущен.`,
+  });
+  if (
+    !Number.isSafeInteger(receipt.message_id) ||
+    Number(receipt.message_id) <= 0
+  )
+    throw new Error("fg_paid_confirmation_receipt_required");
+}
+
+export async function sendFocusGroupSaleNotice(
+  token: string,
+  chatId: string,
+  participant: string,
+  kind: "organic" | "full" | "first" | "second",
+  send: typeof fetch = globalThis.fetch,
+) {
+  const messages = {
+    organic: "оплатил участие в фокус-группе без промокода.",
+    full: "оплатил участие полностью. Ваша комиссия: 12 000 ₽.",
+    first: "внес первый взнос. Ждём второй.",
+    second: "завершил оплату в рассрочку. Ваша комиссия: 12 500 ₽.",
+  };
+  const receipt = await callBot(send, token, "sendMessage", {
+    chat_id: chatId,
+    protect_content: true,
+    text: `Участник ${participant} ${messages[kind]}`,
+  });
+  if (
+    !Number.isSafeInteger(receipt.message_id) ||
+    Number(receipt.message_id) <= 0
+  )
+    throw new Error("fg_sale_notice_receipt_required");
+}
+
+export async function sendFocusGroupClosure(
+  token: string,
+  chatId: string,
+  send: typeof fetch = globalThis.fetch,
+) {
+  const receipt = await callBot(send, token, "sendMessage", {
+    chat_id: chatId,
+    protect_content: true,
+    text: "🔒 Специальное предложение по Фокус-группе завершено. Вы переведены в основной режим коммуникации проекта «ии-Тоня». Мы скоро откроем демо-доступ для всех резидентов. Пожалуйста, ожидайте дальнейших новостей.",
+  });
+  if (
+    !Number.isSafeInteger(receipt.message_id) ||
+    Number(receipt.message_id) <= 0
+  )
+    throw new Error("fg_closure_receipt_required");
+}
+
+export async function sendFocusGroupEnrollmentReminder(
+  token: string,
+  chatId: string,
+  day: 20 | 23 | 25,
+  secondDue: boolean,
+  send: typeof fetch = globalThis.fetch,
+  firstPlan?: string | null,
+) {
+  const opening = {
+    20: "До закрытия набора осталось 5 дней.",
+    23: "До закрытия набора осталось 2 дня.",
+    25: "Сегодня последний день набора.",
+  }[day];
+  const text = secondDue
+    ? "Первый взнос уже принят. Остаток по вашей рассрочке — 25 000 ₽. Индивидуальный срок второго взноса сохраняется."
+    : "Набор закрывается в конце 25 декабря по Москве. Год участия стоит 48 000 ₽ при оплате сразу или 50 000 ₽ двумя взносами.";
+  const buttons = secondDue
+    ? [[{ text: "Оплатить второй взнос", callback_data: "fg:pay:second" }]]
+    : [
+        ...(firstPlan === "split"
+          ? []
+          : [[{ text: "Оплатить сразу", callback_data: "fg:pay:full" }]]),
+        ...(firstPlan === "full"
+          ? []
+          : [[{ text: "Первый взнос", callback_data: "fg:pay:split" }]]),
+        [
+          {
+            text: day === 25 ? "Отказаться" : "Не интересно",
+            callback_data: "fg:decline",
+          },
+        ],
+      ];
+  const receipt = await callBot(send, token, "sendMessage", {
+    chat_id: chatId,
+    protect_content: true,
+    text: opening + " " + text,
+    reply_markup: { inline_keyboard: buttons },
+  });
+  if (
+    !Number.isSafeInteger(receipt.message_id) ||
+    Number(receipt.message_id) <= 0
+  )
+    throw new Error("fg_campaign_receipt_required");
+}

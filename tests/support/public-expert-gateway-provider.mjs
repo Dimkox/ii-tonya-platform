@@ -253,6 +253,7 @@ export async function startPublicExpertGatewayProvider(
  */
 export async function startPublicExpertFuturePostgres({
   advanceable = true,
+  startsAt = "2027-01-11T12:00:00.000Z",
 } = {}) {
   const directory = await mkdtemp(join(tmpdir(), "public-expert-pg-clock-"));
   const image = "ii-tonya-public-journey-clock:pg17.5-faketime0.9.10-2.1";
@@ -266,9 +267,7 @@ RUN apt-get update -qq && apt-get install -y --no-install-recommends libfaketime
       stdio: ["ignore", "pipe", "pipe"],
       timeout: 120000,
     });
-    let offsetSeconds = Math.ceil(
-      (Date.parse("2027-01-11T12:00:00.000Z") - Date.now()) / 1000,
-    );
+    let offsetSeconds = Math.ceil((Date.parse(startsAt) - Date.now()) / 1000);
     const fakeOffset = `${offsetSeconds >= 0 ? "+" : ""}${offsetSeconds}s`;
     // advanceable: the clock file lives inside the container (no host bind
     // mount, so it also works with a remote Docker daemon) and libfaketime

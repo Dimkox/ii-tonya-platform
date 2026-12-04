@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -120,6 +120,7 @@ it("walks through the isolated demo in mobile Chrome with real CSS and reload", 
       number,
       { resolve: (reply: Reply) => void; reject: (error: Error) => void }
     >();
+    const startup = new EventEmitter<{ page: [string] }>();
     const network: string[] = [];
     const errors: unknown[] = [];
     let nextId = 0;
@@ -135,6 +136,11 @@ it("walks through the isolated demo in mobile Chrome with real CSS and reload", 
       ) {
         const message = JSON.parse(buffer.slice(0, end));
         buffer = buffer.slice(end + 1);
+        if (
+          message.method === "Target.attachedToTarget" &&
+          message.params.targetInfo.type === "page"
+        )
+          startup.emit("page", message.params.sessionId);
         if (message.method === "Network.requestWillBeSent")
           network.push(message.params.request.url);
         if (message.method === "Runtime.exceptionThrown")
@@ -213,12 +219,19 @@ it("walks through the isolated demo in mobile Chrome with real CSS and reload", 
       element.value = value; element.dispatchEvent(new Event('change', {bubbles:true}));
     }`);
     };
-    const target = await send("Target.createTarget", { url: "about:blank" });
-    const attached = await send("Target.attachToTarget", {
-      targetId: target.targetId,
-      flatten: true,
-    });
-    sessionId = attached.sessionId as string;
+    // Chrome starts one blank page in its private profile. Attach to it as soon
+    // as it exists, including when the renderer starts after the CDP pipe.
+    const [[initialSession]] = await Promise.all([
+      once(startup, "page", { signal: AbortSignal.timeout(20000) }),
+      send("Target.setAutoAttach", {
+        autoAttach: true,
+        waitForDebuggerOnStart: false,
+        flatten: true,
+        filter: [{ type: "page" }, { exclude: true }],
+      }),
+    ]);
+    sessionId = initialSession;
+    expect(await evaluate<string>("location.href")).toBe("about:blank");
     await send("Page.enable");
     await send("Runtime.enable");
     await send("Network.enable");

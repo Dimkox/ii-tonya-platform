@@ -319,6 +319,7 @@ export {
 export { PostgresClientCommercialPolicyRepository } from "./repositories/client-commercial-policy-repository.js";
 export * from "./repositories/client-ingress-replay-repository.js";
 export * from "./repositories/client-consent-authority.js";
+export { originalClientConsentSql } from "./repositories/consent-current.js";
 export * from "./repositories/erasure-request-repository.js";
 export * from "./repositories/client-paid-order-repository.js";
 export * from "./repositories/planerka-booking-repository.js";

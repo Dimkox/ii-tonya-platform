@@ -1,3 +1,7 @@
+import {
+  drainFocusGroupContacts,
+  listFocusGroupConsultations,
+} from "./focus-group-contacts.js";
 import { createLmCards } from "./lm-cards.js";
 import { sql } from "drizzle-orm";
 import type { RuntimeConfig } from "@ii-tonya/config";
@@ -5,6 +9,14 @@ import type { DrizzleDb } from "@ii-tonya/db";
 import type { LmStaffCapability } from "./routes/lm-staff.js";
 import {
   deliverLmEvent,
+  sendFocusGroupOnboardingInvite,
+  sendFocusGroupChatInvite,
+  sendFocusGroupClosure,
+  sendFocusGroupEnrollmentReminder,
+  sendFocusGroupPayoutNotice,
+  sendFocusGroupPaidConfirmation,
+  sendFocusGroupInstallmentReminder,
+  sendFocusGroupSaleNotice,
   type LmDestinations,
   type LmEvent,
 } from "./lm-notifications.js";
@@ -62,6 +74,62 @@ function getStaffComposition(
       staffBotId,
       chatId,
       managerIds: new Set(managers),
+      ...(promo.focusGroupEnabled
+        ? {
+            listFocusGroupConsultations: (after: string | null) =>
+              listFocusGroupConsultations(
+                db,
+                promo.botKey,
+                after,
+                promo.messagingConsentPolicyVersion,
+              ),
+            async listAnnulledFocusSeats(after: string) {
+              const result = await db.execute<{
+                id: string;
+              }>(sql`select m.telegram_user_id::text as id from focus_group_quota_assignments a
+                join focus_group_members m on m.id=a.member_id where a.bot_key=${promo.botKey} and a.annulled_at is not null
+                and m.telegram_user_id>${after}::bigint order by m.telegram_user_id limit 20`);
+              return result.rows.map((row) => row.id);
+            },
+            async setFocusQuota(
+              category: string,
+              capacity: number,
+              actor: string,
+            ) {
+              const result = await db.execute<{ saved: boolean }>(
+                sql`select fg_set_quota(${promo.botKey},${category},${capacity}::integer,${actor}::bigint) as saved`,
+              );
+              return result.rows[0]?.saved === true;
+            },
+            async assignFocusQuota(
+              category: string,
+              target: string,
+              actor: string,
+            ) {
+              const result = await db.execute<{ saved: boolean }>(
+                sql`select fg_assign_quota(${promo.botKey},${target}::bigint,${category},${actor}::bigint) as saved`,
+              );
+              return result.rows[0]?.saved === true;
+            },
+            async decideFocusGroupPayout(
+              batch: string,
+              action: "paid" | "defer",
+              actor: string,
+              reason: string | null,
+            ) {
+              const result = await db.execute<{ saved: boolean }>(
+                sql`select fg_decide_payout(${promo.botKey}, ${batch}::uuid, ${action}, ${actor}::bigint, ${reason}::text) as saved`,
+              );
+              return result.rows[0]?.saved === true;
+            },
+            async requestOnboarding(target: string, actor: string) {
+              const result = await db.execute<{ queued: boolean }>(
+                sql`select fg_request_onboarding(${promo.botKey}, ${target}::bigint, ${actor}::bigint) as queued`,
+              );
+              return result.rows[0]?.queued === true;
+            },
+          }
+        : {}),
       webhookSecret,
       async decide(id, action, reason, actor) {
         return db.transaction(async (tx) => {
@@ -143,6 +211,7 @@ export function createLmComposition(
   const allowedKinds = validated
     ? sql`true`
     : sql`kind in ('promo_accrued','promo_threshold','promo_approved','promo_rejected','promo_docs','promo_paid','promo_payout_rejected')`;
+  let payoutCheckAfter = 0;
   let reconcileAfter = 0;
   return {
     ...(validated
@@ -155,6 +224,273 @@ export function createLmComposition(
       : {}),
     ...(cards ? { cards } : {}),
     async drain() {
+      if (validated && scope.focusGroupEnabled) {
+        if (validated.staff.managerIds.size === 1) {
+          const [manager] = validated.staff.managerIds;
+          if (manager)
+            await drainFocusGroupContacts(
+              db,
+              scope,
+              destination.promoToken,
+              validated.destination.staffToken,
+              manager,
+            );
+        }
+        if (Date.now() >= payoutCheckAfter) {
+          await db.execute(sql`select fg_annul_overdue(${scope.botKey})`);
+          await db.execute(sql`select fg_run_daily_payouts(${scope.botKey})`);
+          await db.execute(
+            sql`select fg_queue_installment_reminders(${scope.botKey},clock_timestamp())`,
+          );
+          await db.execute(
+            sql`select fg_close_enrollment(${scope.botKey},clock_timestamp())`,
+          );
+          await db.execute(
+            sql`select fg_archive_sales_managers(${scope.botKey},clock_timestamp())`,
+          );
+          payoutCheckAfter = Date.now() + 60_000;
+        }
+        await db.transaction(async (tx) => {
+          const pending = await tx.execute<{
+            id: string;
+            chat_id: string;
+            day: 20 | 23 | 25;
+            campaign_day: string;
+            second_due: boolean;
+            first_plan: string | null;
+          }>(sql`
+            select m.id,m.telegram_user_id::text as chat_id,extract(day from r.campaign_day)::int as day,
+              r.campaign_day::text,r.second_due,r.first_plan from fg_campaign_reminders(${scope.botKey},now()) r
+            join focus_group_members m on m.id=r.member_id where
+              (m.campaign_reminder_attempt_at is null or m.campaign_reminder_attempt_at<now()-interval '3 minutes')
+            order by m.id limit 1 for update of m skip locked`);
+          const member = pending.rows[0];
+          if (!member) return;
+          await tx.execute(
+            sql`update focus_group_members set campaign_reminder_attempt_at=clock_timestamp() where id=${member.id}::uuid`,
+          );
+          try {
+            await sendFocusGroupEnrollmentReminder(
+              destination.promoToken,
+              member.chat_id,
+              member.day,
+              member.second_due,
+              globalThis.fetch,
+              member.first_plan,
+            );
+          } catch {
+            return;
+          }
+          await tx.execute(
+            sql`update focus_group_members set campaign_reminder_day=${member.campaign_day}::date where id=${member.id}::uuid`,
+          );
+        });
+        await db.transaction(async (tx) => {
+          const pending = await tx.execute<{ id: string; chat_id: string }>(sql`
+            select m.id,m.telegram_user_id::text as chat_id from focus_group_members m
+            where m.bot_key=${scope.botKey} and m.enrollment_closed_at is not null and m.closure_notice_sent_at is null
+              and (m.closure_notice_attempt_at is null or m.closure_notice_attempt_at < now()-interval '3 minutes')
+              and not exists (select 1 from focus_group_payment_intents p where p.member_id=m.id and p.captured_at is not null)
+            order by m.enrollment_closed_at,m.id limit 1 for update of m skip locked`);
+          const member = pending.rows[0];
+          if (!member) return;
+          await tx.execute(
+            sql`update focus_group_members set closure_notice_attempt_at=clock_timestamp() where id=${member.id}::uuid`,
+          );
+          try {
+            await sendFocusGroupClosure(destination.promoToken, member.chat_id);
+          } catch {
+            return;
+          }
+          await tx.execute(
+            sql`update focus_group_members set closure_notice_sent_at=clock_timestamp() where id=${member.id}::uuid`,
+          );
+        });
+        await db.transaction(async (tx) => {
+          const pending = await tx.execute<{
+            id: string;
+            manager: string | null;
+            participant: string;
+            kind: "organic" | "full" | "first" | "second";
+          }>(sql`
+            select n.intent_id as id, sm.telegram_user_id::text as manager,
+              m.telegram_user_id::text as participant,
+              case when m.source_type='SELF_SERVICE' then 'organic'
+                when p.plan='full' then 'full' when p.installment=1 then 'first' else 'second' end as kind
+            from focus_group_sale_notices n
+            join focus_group_payment_intents p on p.id=n.intent_id
+            join focus_group_members m on m.id=p.member_id
+            left join focus_group_sales_managers sm on sm.id=m.sales_manager_id
+            where m.bot_key=${scope.botKey} and n.delivered_at is null and fg_sale_notice_eligible(p.id)
+              and (n.last_attempt_at is null or n.last_attempt_at < now() - interval '3 minutes')
+            order by p.captured_at,n.intent_id limit 1 for update of n,m skip locked
+          `);
+          const notice = pending.rows[0];
+          if (!notice) return;
+          const eligible = await tx.execute(
+            sql`select 1 where fg_sale_notice_eligible(${notice.id}::uuid)`,
+          );
+          if (!eligible.rows.length) return;
+          const chat =
+            notice.kind === "organic"
+              ? validated.destination.chatId
+              : notice.manager;
+          if (!chat) throw new Error("fg_sale_notice_destination_missing");
+          await tx.execute(sql`update focus_group_sale_notices set last_attempt_at=clock_timestamp()
+            where intent_id=${notice.id}::uuid`);
+          try {
+            await sendFocusGroupSaleNotice(
+              validated.destination.staffToken,
+              chat,
+              notice.participant,
+              notice.kind,
+            );
+          } catch {
+            return;
+          }
+          await tx.execute(sql`update focus_group_sale_notices set delivered_at=clock_timestamp()
+            where intent_id=${notice.id}::uuid`);
+        });
+        await db.transaction(async (tx) => {
+          const pending = await tx.execute<{
+            id: string;
+            manager: string;
+            paid: boolean;
+            orders: number;
+            rubles: string;
+          }>(sql`
+            select b.id, b.state='PAID_TO_MANAGER' as paid, m.telegram_user_id::text as manager, totals.orders, totals.rubles
+            from focus_group_payout_batches b join focus_group_sales_managers m on m.id=b.sales_manager_id
+            cross join lateral (select count(*)::integer as orders, (sum(i.commission_minor)/100)::bigint::text as rubles
+              from focus_group_payout_items i where i.batch_id=b.id) totals
+            where m.bot_key=${scope.botKey} and (
+              (b.state='READY_FOR_PAYOUT' and b.staff_notice_at is null and
+               (b.staff_attempt_at is null or b.staff_attempt_at < now() - interval '3 minutes'))
+              or (b.state='PAID_TO_MANAGER' and b.manager_notice_at is null and
+               (b.manager_attempt_at is null or b.manager_attempt_at < now() - interval '3 minutes')))
+            order by b.created_at,b.id limit 1 for update of b skip locked`);
+          const batch = pending.rows[0];
+          if (!batch) return;
+          await tx.execute(
+            sql`update focus_group_payout_batches set ${batch.paid ? sql`manager_attempt_at` : sql`staff_attempt_at`}=clock_timestamp() where id=${batch.id}::uuid`,
+          );
+          try {
+            if (batch.paid)
+              await sendFocusGroupPaidConfirmation(
+                destination.promoToken,
+                batch.manager,
+                batch.rubles,
+              );
+            else
+              await sendFocusGroupPayoutNotice(
+                validated.destination.staffToken,
+                validated.destination.chatId,
+                batch,
+              );
+          } catch {
+            return;
+          }
+          await tx.execute(
+            sql`update focus_group_payout_batches set ${batch.paid ? sql`manager_notice_at` : sql`staff_notice_at`}=clock_timestamp() where id=${batch.id}::uuid`,
+          );
+        });
+        await db.transaction(async (tx) => {
+          const pending = await tx.execute<{
+            member_id: string;
+            recipient: string;
+            manager_chat_id: string | null;
+            participant: string;
+            days: number;
+            deadline: string;
+          }>(sql`
+            select r.member_id,r.recipient,p.manager_chat_id::text,p.telegram_user_id::text as participant,r.days_before as days,
+              to_char(p.deadline at time zone 'Europe/Moscow','DD.MM.YYYY HH24:MI') as deadline
+            from focus_group_installment_reminders r join focus_group_pending_installments p using(member_id)
+            where p.bot_key=${scope.botKey} and r.delivered_at is null
+              and fg_reminder_stage(p.deadline,now())=r.days_before
+              and (r.last_attempt_at is null or r.last_attempt_at<now()-interval '3 minutes')
+            order by p.deadline,r.member_id,r.recipient limit 1 for update of r skip locked`);
+          const reminder = pending.rows[0];
+          if (!reminder) return;
+          const key = sql`member_id=${reminder.member_id}::uuid and recipient=${reminder.recipient} and days_before=${reminder.days}`;
+          await tx.execute(
+            sql`update focus_group_installment_reminders set last_attempt_at=clock_timestamp() where ${key}`,
+          );
+          const staff = reminder.recipient === "staff";
+          try {
+            await sendFocusGroupInstallmentReminder(
+              staff ? validated.destination.staffToken : destination.promoToken,
+              staff
+                ? (reminder.manager_chat_id ?? validated.destination.chatId)
+                : reminder.participant,
+              reminder,
+            );
+          } catch {
+            return;
+          }
+          await tx.execute(
+            sql`update focus_group_installment_reminders set delivered_at=clock_timestamp() where ${key}`,
+          );
+        });
+        const inviteUrl = env.FOCUS_GROUP_CHAT_INVITE_URL;
+        const deliveries = [
+          {
+            table: sql`focus_group_onboarding_requests`,
+            queued: sql`r.requested_at`,
+            send: (id: string) =>
+              sendFocusGroupOnboardingInvite(destination.promoToken, id),
+          },
+          ...(inviteUrl
+            ? [
+                {
+                  table: sql`focus_group_chat_invites`,
+                  queued: sql`r.queued_at`,
+                  send: (id: string, deadline: string | null) =>
+                    sendFocusGroupChatInvite(
+                      destination.promoToken,
+                      id,
+                      inviteUrl,
+                      deadline,
+                    ),
+                },
+              ]
+            : []),
+        ];
+        for (const delivery of deliveries)
+          await db.transaction(async (tx) => {
+            const pending = await tx.execute<{
+              member_id: string;
+              chat_id: string;
+              deadline: string | null;
+            }>(sql`
+            select r.member_id, m.telegram_user_id::text as chat_id,
+              to_char(p.deadline at time zone 'Europe/Moscow','DD.MM.YYYY HH24:MI') as deadline
+            from ${delivery.table} r
+            join focus_group_members m on m.id = r.member_id
+            left join focus_group_pending_installments p on p.member_id=m.id
+            where r.delivered_at is null and m.bot_key = ${scope.botKey}
+              and fg_installments_current(m.id,now())
+              and (r.last_attempt_at is null or r.last_attempt_at < now() - interval '3 minutes')
+            order by ${delivery.queued}, r.member_id limit 1 for update of r,m skip locked
+          `);
+            const request = pending.rows[0];
+            if (!request) return;
+            // Recheck after acquiring the member lock shared with provider refunds.
+            const eligible = await tx.execute(
+              sql`select 1 where fg_installments_current(${request.member_id}::uuid,clock_timestamp())`,
+            );
+            if (!eligible.rows.length) return;
+            await tx.execute(sql`update ${delivery.table} set last_attempt_at=clock_timestamp()
+            where member_id=${request.member_id}::uuid`);
+            try {
+              await delivery.send(request.chat_id, request.deadline);
+            } catch {
+              return;
+            }
+            await tx.execute(sql`update ${delivery.table} set delivered_at=clock_timestamp()
+            where member_id=${request.member_id}::uuid`);
+          });
+      }
       if (Date.now() >= reconcileAfter) {
         await db.execute(sql`select lm_reconcile_commissions(50)`);
         reconcileAfter = Date.now() + 30_000;

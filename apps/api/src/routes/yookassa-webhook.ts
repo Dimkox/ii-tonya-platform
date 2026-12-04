@@ -16,6 +16,12 @@ export type BoundPaymentPurpose =
 export interface YooKassaWebhookDependencies {
   /** Canonical public candidates consume the notification as a GET discovery hint.
    * A failed public verification must never enter another product's handler. */
+  readonly focusGroupPayment?: {
+    handle(
+      notification: YooKassaNotification,
+      refundPaymentHint?: string,
+    ): Promise<"complete" | "absent" | "pending">;
+  };
   readonly publicPayment?: {
     handle(
       notification: YooKassaNotification,
@@ -122,10 +128,22 @@ export async function yookassaWebhookRoutes(
           await deps.inbox.complete(claim.claimId);
           return reply.send({ accepted: true });
         }
-        if (deps.publicPayment) {
-          const result = await deps.publicPayment.handle(parsed.data);
-          if (result === "pending")
-            throw Error("yookassa_public_payment_pending");
+        for (const handler of [deps.focusGroupPayment, deps.publicPayment]) {
+          if (!handler) continue;
+          const rawObject = (
+            request.body as { object?: { payment_id?: unknown } }
+          )?.object;
+          const hint =
+            parsed.data.event === "refund.succeeded" &&
+            typeof rawObject?.payment_id === "string" &&
+            /^[A-Za-z0-9_-]{1,64}$/u.test(rawObject.payment_id)
+              ? rawObject.payment_id
+              : undefined;
+          const result =
+            handler === deps.focusGroupPayment
+              ? await deps.focusGroupPayment.handle(parsed.data, hint)
+              : await handler.handle(parsed.data);
+          if (result === "pending") throw Error("yookassa_payment_pending");
           if (result === "complete") {
             await deps.inbox.complete(claim.claimId);
             return reply.send({ accepted: true });

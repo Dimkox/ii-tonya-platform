@@ -12,6 +12,14 @@ async function setup() {
   const decide = vi.fn(async () => true);
   const markPaid = vi.fn(async () => true);
   const capability = {
+    listFocusGroupConsultations: vi
+      .fn<(after: string | null) => Promise<string>>()
+      .mockResolvedValue("User ID: 123"),
+    setFocusQuota: vi.fn(async () => true),
+    assignFocusQuota: vi.fn(async () => true),
+    requestOnboarding: vi
+      .fn<(target: string, actor: string) => Promise<boolean>>()
+      .mockResolvedValue(true),
     staffBotId: "12345",
     cardFormLink: (_actor: string, id: string) =>
       "https://ii-tonya.ru/v1/lm/cards?request=" + id,
@@ -54,6 +62,9 @@ async function setup() {
     markPaid,
     inject,
     callback,
+    requestOnboarding: capability.requestOnboarding,
+    setFocusQuota: capability.setFocusQuota,
+    assignFocusQuota: capability.assignFocusQuota,
     decidePayout: capability.decidePayout,
     payoutStatus: capability.payoutStatus,
   };
@@ -253,4 +264,86 @@ describe("LM staff decisions", () => {
       await s.app.close();
     }
   });
+});
+
+it("queues focus group onboarding only for the assigned human in the staff group", async () => {
+  const s = await setup();
+  try {
+    const message = {
+      text: "/start_onboarding@ii_tonya_staff_bot 789",
+      from: { id: 456, is_bot: false },
+      chat,
+    };
+    await s.inject({ message }, "wrong");
+    await s.inject({ message: { ...message, from: { id: 457 } } });
+    await s.inject({
+      message: { ...message, from: { id: 456, is_bot: true } },
+    });
+    await s.inject({ message: { ...message, chat: { ...chat, id: -2000 } } });
+    await s.inject({
+      message: { ...message, text: "/start_onboarding 789 extra" },
+    });
+    expect(s.requestOnboarding).not.toHaveBeenCalled();
+    const response = await s.inject({ message });
+    expect(s.requestOnboarding).toHaveBeenCalledExactlyOnceWith("789", "456");
+    expect(response.json().text).toContain("Заявка на запуск анкеты сохранена");
+    s.requestOnboarding.mockResolvedValueOnce(false);
+    const unpaid = await s.inject({
+      message: { ...message, text: "/start_onboarding 789" },
+    });
+    expect(unpaid.json().text).toContain(
+      "Участник с подтверждённым первым платежом не найден",
+    );
+  } finally {
+    await s.app.close();
+  }
+});
+
+it("exposes consultation recovery only to the manager in their private staff chat", async () => {
+  const s = await setup();
+  const send = (id: number, type: string, chatId: number) =>
+    s.inject({
+      message: {
+        chat: { type, id: chatId },
+        from: { id, is_bot: false },
+        text: "/fg_leads",
+      },
+    });
+  try {
+    expect((await send(999, "private", 999)).json()).toEqual({ ok: true });
+    expect((await send(456, "supergroup", -1001)).json()).toEqual({ ok: true });
+    expect((await send(456, "private", 999)).json()).toEqual({ ok: true });
+    expect((await send(456, "private", 456)).json()).toMatchObject({
+      method: "sendMessage",
+      chat_id: "456",
+      text: "User ID: 123",
+      protect_content: true,
+    });
+  } finally {
+    await s.app.close();
+  }
+});
+
+it("limits FG category and capacity changes to configured managers in the working group", async () => {
+  const { app, inject, setFocusQuota, assignFocusQuota } = await setup();
+  try {
+    const send = (text: string, user = 456, group = -1001) =>
+      inject({
+        message: {
+          chat: { ...chat, id: group },
+          from: { id: user, is_bot: false },
+          text,
+        },
+      });
+    await send("/fg_quota 15 Психологи", 999);
+    await send("/fg_quota 15 Психологи", 456, -2001);
+    await send("/fg_quota 16 Психологи");
+    expect(setFocusQuota).not.toHaveBeenCalled();
+    await send("/fg_quota 15 Психологи");
+    expect(setFocusQuota).toHaveBeenCalledWith("Психологи", 15, "456");
+    await send("/fg_category 900 Психологи");
+    expect(assignFocusQuota).toHaveBeenCalledWith("Психологи", "900", "456");
+  } finally {
+    await app.close();
+  }
 });

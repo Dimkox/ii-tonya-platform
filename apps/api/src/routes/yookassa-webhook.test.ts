@@ -12,8 +12,12 @@ const notification = {
   object: { id: "2f4b6d0d-000f-5000-9000-000000000601", ignored: true },
 };
 
-const build = async (peer = "185.71.76.4") => {
+const build = async (
+  peer = "185.71.76.4",
+  focusGroupPayment?: YooKassaWebhookDependencies["focusGroupPayment"],
+) => {
   const dependencies = {
+    ...(focusGroupPayment ? { focusGroupPayment } : {}),
     effectivePeerAddress: vi.fn(() => peer),
     inbox: {
       claim: vi.fn<YooKassaWebhookDependencies["inbox"]["claim"]>(async () => ({
@@ -228,3 +232,28 @@ describe("capture-wait ingress", () => {
     await app.close();
   });
 });
+
+it.each(["complete", "pending", "absent"] as const)(
+  "routes a focus group payment result of %s",
+  async (result) => {
+    const { app, dependencies } = await build(undefined, {
+      handle: async () => result,
+    });
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: "/v1/webhooks/yookassa",
+        payload: notification,
+      });
+      expect(response.statusCode).toBe(result === "pending" ? 503 : 200);
+      expect(dependencies.verify).toHaveBeenCalledTimes(
+        result === "absent" ? 1 : 0,
+      );
+      expect(dependencies.inbox.complete).toHaveBeenCalledTimes(
+        result === "pending" ? 0 : 1,
+      );
+    } finally {
+      await app.close();
+    }
+  },
+);

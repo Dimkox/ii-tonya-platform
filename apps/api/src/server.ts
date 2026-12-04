@@ -1,3 +1,4 @@
+import { focusGroupPaymentWebhook } from "./focus-group-checkout.js";
 import { createLmComposition } from "./lm-staff-composition.js";
 import {
   resolveIntegrationBoundaries,
@@ -19,14 +20,12 @@ import {
   type EarlyBirdOwnerRuntimeConfiguration,
 } from "./expert-early-bird-runtime-composition.js";
 import { loadEarlyBirdGatewayBootstrap } from "./early-bird-gateway-bootstrap.js";
-import {
-  createPaymentsPilotServerOptions,
-  type PaymentsPilotService,
-} from "./payments-pilot.js";
+import type { PaymentsPilotService } from "./payments-pilot.js";
 import type { createPostgresEarlyBirdAuthority } from "./expert-early-bird-authority.js";
 import { PostgresReceiptRevocationOutbox } from "@ii-tonya/db";
 import { createPostgresClientConversationService } from "./client-conversation-composition.js";
 import { ExperimentalGatewayIpc } from "@ii-tonya/integrations";
+import { createDirectShopServerOptions } from "./focus-group-payment-options.js";
 import { createReceiptContactFence } from "./receipt-disclosure-contact-fence.js";
 import type { TestExpertTrialMetricEvent } from "@ii-tonya/application";
 import {
@@ -199,6 +198,9 @@ export const createDefaultLifecycle = (
     paymentsPilot?: PaymentsPilotService;
     receiptDisclosureGateway?: ExperimentalGatewayIpc;
     receiptDisclosureKeyVersion?: string;
+    focusGroupCheckout?: NonNullable<
+      Parameters<typeof createExpertApplicantComposition>[2]
+    >["focusGroupCheckout"];
     earlyBirdRuntime?: EarlyBirdOwnerRuntimeConfiguration;
     /** Live Selarti / Telegram callback capabilities, used only when their env flag is on. */
     integrationBoundaries?: IntegrationBoundaryCapabilities;
@@ -821,6 +823,9 @@ export const createDefaultLifecycle = (
       db,
       config,
       {
+        ...(options.focusGroupCheckout
+          ? { focusGroupCheckout: options.focusGroupCheckout }
+          : {}),
         ...(lm?.cards ? { cardFormLink: lm.cards.partnerLink } : {}),
         ...(earlyBirdWave ? { wave: earlyBirdWave } : {}),
         ...(applicantReceipt && config.payerReceipt
@@ -905,6 +910,15 @@ export const createDefaultLifecycle = (
         ? {
             yookassaWebhook: {
               ...options.yookassaWebhook,
+              ...(config.expertApplicant?.focusGroupEnabled &&
+              options.focusGroupCheckout
+                ? {
+                    focusGroupPayment: focusGroupPaymentWebhook(
+                      db,
+                      options.focusGroupCheckout,
+                    ),
+                  }
+                : {}),
               ...(options.publicExpertRuntime
                 ? { publicPayment: options.publicExpertRuntime }
                 : {}),
@@ -1204,7 +1218,7 @@ export async function main(injectedLifecycle?: ServerLifecycle): Promise<void> {
       injectedLifecycle ??
       createDefaultLifecycle(
         bootstrap?.serverOptions(db) ??
-          createPaymentsPilotServerOptions(config, db),
+          createDirectShopServerOptions(config, db),
       );
     lifecycle = bootstrap
       ? {

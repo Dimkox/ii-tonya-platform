@@ -266,6 +266,48 @@ const HAND_SQL_FUNCTIONS = [
   "expert_sales_quote_source",
   "expert_sales_receipt_authority",
   "expert_sales_selection_source",
+  "fg_accrue_lead_manager",
+  "fg_annul_overdue",
+  "fg_archive_sales_managers",
+  "fg_assign_quota",
+  "fg_begin_dispatch",
+  "fg_bind_checkout_payer",
+  "fg_bind_provider_payment",
+  "fg_bonus_expiry",
+  "fg_campaign_reminders",
+  "fg_close_enrollment",
+  "fg_decide_payout",
+  "fg_decline_offer",
+  "fg_enter_offer",
+  "fg_first_enrollment_deadline",
+  "fg_has_bonus_term",
+  "fg_has_interview_access",
+  "fg_installments_current",
+  "fg_offer_open",
+  "fg_offer_source",
+  "fg_organic_offer_recipients",
+  "fg_payment_retains_value",
+  "fg_prepare_manager_payout",
+  "fg_queue_installment_reminders",
+  "fg_queue_sale_notice",
+  "fg_quota_cancel_observed",
+  "fg_quota_refund_observed",
+  "fg_record_provider_capture",
+  "fg_record_provider_refund",
+  "fg_register_sales_manager",
+  "fg_release_refunded_quota",
+  "fg_reminder_stage",
+  "fg_request_onboarding",
+  "fg_reserve_payment",
+  "fg_reserve_payment_terms",
+  "fg_reserve_quota_payment",
+  "fg_reset_quota_on_cancel",
+  "fg_run_daily_payouts",
+  "fg_sale_notice_eligible",
+  "fg_second_deadline",
+  "fg_set_coupon_expiry",
+  "fg_set_expert_reward_expiry",
+  "fg_set_quota",
   "hashtags_synonyms_valid",
   "lm_accrue",
   "lm_attribute",
@@ -566,6 +608,13 @@ const HAND_SQL_TRIGGERS = [
   "expert_verification_decisions_immutable",
   "expert_verification_decisions_no_delete",
   "expert_verification_decisions_source",
+  "fg_coupon_term",
+  "fg_expert_reward_term",
+  "fg_lead_manager_on_capture",
+  "fg_quota_cancel_observed",
+  "fg_quota_refund_observed",
+  "fg_reset_quota_on_cancel",
+  "fg_sale_notice_on_capture",
   "human_escalations_append_only",
   "human_escalations_transition_integrity",
   "lm_deferred_settlement_processed",
@@ -694,6 +743,9 @@ const HAND_SQL_VIEWS = [
   "early_bird_deferred_effective_coverages",
   "early_bird_deferred_onboarded",
   "early_bird_effective_coverages",
+  "focus_group_outstanding_commissions",
+  "focus_group_pending_installments",
+  "focus_group_sales_commissions",
   "hashtags_taxonomy",
   "lm_commission_positions",
   "lm_verified_commission_sources",
@@ -765,7 +817,7 @@ describe("migration history integrity", () => {
         .filter((entry) => existsSync(snapshotPath(entry.idx)))
         .map((entry) => entry.idx),
     );
-    expect(newest).toBe(97);
+    expect(newest).toBe(101);
     expect(newest).toBeLessThanOrEqual(
       Math.max(...journal.entries.map((entry) => entry.idx)),
     );
@@ -904,8 +956,8 @@ describe("migration history integrity", () => {
       { tables: declared.size, onlyDeclared, onlyMigrated },
       "every pgTable must be created by a migration and every migrated table must be declared",
     ).toEqual({ tables: migrated.size, onlyDeclared: [], onlyMigrated: [] });
-    // Migration 0097 adds the independently verified refund timestamps.
-    expect(declared.size).toBe(293);
+    // Migration 0101 adds three focus-group quota relations.
+    expect(declared.size).toBe(310);
   });
 });
 
@@ -1062,4 +1114,127 @@ it("binds the commission hold and provider clock to the full 0097 replay", () =>
     snapshot.tables["public.lm_provider_refund_times"].columns
       .provider_refund_id.primaryKey,
   ).toBe(true);
+});
+
+it("binds the focus group catalogue to its SQL and preceding snapshot", () => {
+  const read = (path: string) =>
+    JSON.parse(readFileSync(`${MIGRATIONS}/${path}`, "utf8"));
+  const sha = (path: string) =>
+    createHash("sha256")
+      .update(readFileSync(`${MIGRATIONS}/${path}`))
+      .digest("hex");
+  const snapshot = read("meta/0098_snapshot.json");
+  const manifest = read("state/0098_manifest.json");
+  expect(manifest.migrations.slice(0, -1)).toEqual(
+    read("state/0097_manifest.json").migrations,
+  );
+  expect(manifest.migrations.at(-1)).toEqual({
+    idx: 98,
+    tag: "0098_focus_group_sales_manager",
+    sha256: sha("0098_focus_group_sales_manager.sql"),
+  });
+  expect(manifest.snapshotSha256).toBe(sha("meta/0098_snapshot.json"));
+  expect(manifest.sqlObjectsSha256).toBe(sha("state/0098_sql_objects.json"));
+  expect(snapshot.prevId).toBe(read("meta/0097_snapshot.json").id);
+  expect(
+    snapshot.tables["public.focus_group_sale_notices"].columns.intent_id
+      .primaryKey,
+  ).toBe(true);
+});
+
+it("binds the focus group consultation catalogue to its SQL and preceding snapshot", () => {
+  const read = (path: string) =>
+    JSON.parse(readFileSync(`${MIGRATIONS}/${path}`, "utf8"));
+  const sha = (path: string) =>
+    createHash("sha256")
+      .update(readFileSync(`${MIGRATIONS}/${path}`))
+      .digest("hex");
+  const snapshot = read("meta/0099_snapshot.json");
+  const manifest = read("state/0099_manifest.json");
+  expect(manifest.migrations.slice(0, -1)).toEqual(
+    read("state/0098_manifest.json").migrations,
+  );
+  expect(manifest.migrations.at(-1)).toEqual({
+    idx: 99,
+    tag: "0099_focus_group_consultations",
+    sha256: sha("0099_focus_group_consultations.sql"),
+  });
+  expect(manifest.snapshotSha256).toBe(sha("meta/0099_snapshot.json"));
+  expect(manifest.sqlObjectsSha256).toBe(sha("state/0099_sql_objects.json"));
+  expect(snapshot.prevId).toBe(read("meta/0098_snapshot.json").id);
+  expect(
+    snapshot.tables["public.focus_group_consultations"].columns.member_id
+      .primaryKey,
+  ).toBe(true);
+  expect(
+    snapshot.tables["public.focus_group_organic_offers"].compositePrimaryKeys
+      .focus_group_organic_offers_pkey.columns,
+  ).toEqual(["bot_key", "user_id"]);
+});
+
+it("binds the focus-group benefit terms to the preceding catalogue and the payer index", () => {
+  const read = (path: string) =>
+    JSON.parse(readFileSync(`${MIGRATIONS}/${path}`, "utf8"));
+  const sha = (path: string) =>
+    createHash("sha256")
+      .update(readFileSync(`${MIGRATIONS}/${path}`))
+      .digest("hex");
+  const snapshot = read("meta/0100_snapshot.json");
+  const manifest = read("state/0100_manifest.json");
+  expect(manifest.migrations.slice(0, -1)).toEqual(
+    read("state/0099_manifest.json").migrations,
+  );
+  expect(manifest.migrations.at(-1)).toEqual({
+    idx: 100,
+    tag: "0100_focus_group_benefit_terms",
+    sha256: sha("0100_focus_group_benefit_terms.sql"),
+  });
+  expect(manifest.snapshotSha256).toBe(sha("meta/0100_snapshot.json"));
+  expect(manifest.sqlObjectsSha256).toBe(sha("state/0100_sql_objects.json"));
+  expect(snapshot.prevId).toBe(read("meta/0099_snapshot.json").id);
+  const index =
+    snapshot.tables["public.focus_group_payment_intents"].indexes
+      .fg_bonus_paid_payer_idx;
+  expect(
+    index.columns.map((column: { expression: string }) => column.expression),
+  ).toEqual(["payer_user_id", "captured_at"]);
+  expect(index.where).toContain("captured_at <= expires_at");
+  for (const [table, constraint] of [
+    ["client_coupon_grants", "client_coupon_grants_expiry"],
+    ["expert_referral_reward_grants", "expert_reward_grant_expiry_exact"],
+  ] as const) {
+    expect(
+      snapshot.tables[`public.${table}`].checkConstraints[constraint].value,
+    ).toContain("fg_bonus_expiry");
+  }
+});
+
+it("binds the focus-group quota catalogue to the benefits snapshot and the replayed SQL", () => {
+  const read = (path: string) =>
+    JSON.parse(readFileSync(`${MIGRATIONS}/${path}`, "utf8"));
+  const sha = (path: string) =>
+    createHash("sha256")
+      .update(readFileSync(`${MIGRATIONS}/${path}`))
+      .digest("hex");
+  const snapshot = read("meta/0101_snapshot.json");
+  const manifest = read("state/0101_manifest.json");
+  expect(manifest.migrations.slice(0, -1)).toEqual(
+    read("state/0100_manifest.json").migrations,
+  );
+  expect(manifest.migrations.at(-1)).toEqual({
+    idx: 101,
+    tag: "0101_focus_group_category_quota",
+    sha256: sha("0101_focus_group_category_quota.sql"),
+  });
+  expect(manifest.snapshotSha256).toBe(sha("meta/0101_snapshot.json"));
+  expect(manifest.sqlObjectsSha256).toBe(sha("state/0101_sql_objects.json"));
+  expect(snapshot.prevId).toBe(read("meta/0100_snapshot.json").id);
+  expect(
+    snapshot.tables["public.focus_group_quota_assignments"].columns.member_id
+      .primaryKey,
+  ).toBe(true);
+  expect(
+    snapshot.tables["public.focus_group_quota_categories"].compositePrimaryKeys
+      .focus_group_quota_categories_pkey.columns,
+  ).toEqual(["bot_key", "category"]);
 });

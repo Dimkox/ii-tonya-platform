@@ -103,7 +103,7 @@ export const clientCouponGrants = pgTable(
     check("client_coupon_grants_positive", sql`${t.amountMinor} > 0`),
     check(
       "client_coupon_grants_expiry",
-      sql`isfinite(${t.capturedAt}) and isfinite(${t.expiresAt}) and ${t.expiresAt} = ${t.capturedAt} + interval '1080 hours'`,
+      sql`isfinite(${t.capturedAt}) and isfinite(${t.expiresAt}) and ${t.expiresAt} in (${t.capturedAt} + interval '1080 hours', public.fg_bonus_expiry(${t.capturedAt}))`,
     ),
   ],
 );

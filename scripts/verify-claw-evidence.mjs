@@ -11,7 +11,7 @@
 // machine-checkable bundle records no gate step beyond the dependency install (#81), or when
 // a recorded exemption or step-coverage waiver no longer matches the bundle it describes.
 
-import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
@@ -65,9 +65,7 @@ const manifestEntries = (text) =>
     .filter((entry) => entry.digest.length === 64 && entry.name.length > 0);
 
 const sha256Of = (path) =>
-  execFileSync("sha256sum", [path], { encoding: "utf8" })
-    .trim()
-    .split(/\s+/)[0];
+  createHash("sha256").update(readFileSync(path)).digest("hex");
 
 // Recorded step names of one log, in file order. A hand-made log may open with a tab
 // separated header (bundle c560cbb starts with "step  status  test_files  ..."), which

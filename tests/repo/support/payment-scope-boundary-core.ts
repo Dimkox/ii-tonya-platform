@@ -30,6 +30,7 @@ const PAYMENTS_PILOT_ROUTE_IDENTIFIER_PATHS = new Set([
 ]);
 
 export const YOOKASSA_PAYMENT_ALLOWED_PATHS = new Set([
+  "packages/integrations/src/yookassa/focus-group-payment.ts",
   "packages/integrations/src/yookassa/public-expert-gateway-contracts.ts",
   "packages/integrations/src/yookassa/public-expert-gateway.ts",
   "packages/integrations/src/yookassa/public-expert-recovery.ts",
@@ -144,6 +145,22 @@ export const SANDBOX_PAYMENT_ALLOWED_RELATIONS = new Set([
 ]);
 
 export const EXPERT_RESIDENCY_ALLOWED_MIGRATION_PATHS = new Set([
+  "packages/db/migrations/0101_focus_group_category_quota.sql",
+  "packages/db/migrations/0100_focus_group_benefit_terms.sql",
+  "packages/db/migrations/0099_focus_group_consultations.sql",
+  "packages/db/migrations/0098_focus_group_sales_manager.sql",
+  "packages/db/migrations/meta/0101_snapshot.json",
+  "packages/db/migrations/meta/0100_snapshot.json",
+  "packages/db/migrations/meta/0099_snapshot.json",
+  "packages/db/migrations/meta/0098_snapshot.json",
+  "packages/db/migrations/state/0101_manifest.json",
+  "packages/db/migrations/state/0100_manifest.json",
+  "packages/db/migrations/state/0099_manifest.json",
+  "packages/db/migrations/state/0098_manifest.json",
+  "packages/db/migrations/state/0101_sql_objects.json",
+  "packages/db/migrations/state/0100_sql_objects.json",
+  "packages/db/migrations/state/0099_sql_objects.json",
+  "packages/db/migrations/state/0098_sql_objects.json",
   "packages/db/migrations/0097_lead_manager_commission_hold.sql",
   "packages/db/migrations/meta/0097_snapshot.json",
   "packages/db/migrations/state/0097_manifest.json",
@@ -642,6 +659,34 @@ const approvedPaymentBoundaryPaths = new Set([
 ]);
 const approvedPaymentBoundaryHashes = new Map([
   [
+    "packages/integrations/src/yookassa/focus-group-payment.ts",
+    "ff5e47cf5b0e08d90123c78f40bd2fa578772c9eed800db35d3a8c7536a82806",
+  ],
+  [
+    "packages/db/src/schema/focus-group.ts",
+    "c4bb84b3631bb55b6187518cd925f57c1794459fe02ab6e6c617f861122966ae",
+  ],
+  [
+    "apps/api/src/focus-group-payment-options.ts",
+    "0ff9b774c010b94b60f7b6edb63cd8c0934679bf00633912cf8da1c15297b74c",
+  ],
+  [
+    "apps/api/src/focus-group-payment-options.test.ts",
+    "49db087cb536863dd92df58ac96488bc5001b967df4bb2aa562dc1a5b3e881eb",
+  ],
+  [
+    "apps/api/src/payments-pilot.ts",
+    "920995be6828c1a561d9b57307985d8bab2079679ed343b78be4d586ec537ec6",
+  ],
+  [
+    "packages/config/src/expert-applicant-config.ts",
+    "c3628be4ef48e84eafc2c0af9d4937ec3c0f1f9d430729cfa690f05f07605e80",
+  ],
+  [
+    ".env.example",
+    "62c24edbc614292957ea99fde3bc7c15a9e6c6286360308ffea28b8c86b53bca",
+  ],
+  [
     "packages/integrations/src/yookassa/public-expert-gateway-contracts.ts",
     "06020f93a396eec4258edbb0fe797d508036c571e40a6346ed6fa9b15028f366",
   ],
@@ -657,7 +702,7 @@ const approvedPaymentBoundaryHashes = new Map([
   // Native scheduling: exact entrypoint/barrel review; no classifier exemption.
   [
     "packages/db/src/index.ts",
-    "403c7513fecd6f399d91fade239f57da99e72f6e54f36a03df4dfed8dfa61633",
+    "8bd2c442292d6f58138184d966f3e4a5cbc92d09a92b81dedd989f29837ec8bd",
   ],
   [
     "packages/contracts/src/index.ts",
@@ -665,7 +710,7 @@ const approvedPaymentBoundaryHashes = new Map([
   ],
   [
     "packages/db/src/schema/index.ts",
-    "f6b4ddd03151b2bdc3ea184311a2380b060e3d9c48365c9196c3393ba713432b",
+    "b73b811e2ff99fbf9577fe5771c2a0695d2a4b10c6aa6cd8ecf72e68e64e54e3",
   ],
   [
     "apps/api/src/routes/public-client-catalog.ts",
@@ -711,7 +756,7 @@ const approvedPaymentBoundaryHashes = new Map([
   ],
   [
     "packages/integrations/src/index.ts",
-    "c43f83fe6d6cec4faf61f7532bd10175b1d9486ac66e34b9e668739e55e6afed",
+    "e18afcfebf4c972b5ceff6fe837cc3db07044349a17dde9a2416e0a18583cbb4",
   ],
   [
     "packages/integrations/src/payment/disabled-payment-adapter.ts",
@@ -920,7 +965,7 @@ const approvedAutomationArtifactHashes = new Map([
   ],
   [
     "apps/api/src/server.ts",
-    "9c6041faadaefedcfb7ff29a356517dadac5472b9eca0ae9fb1b3456f961be10",
+    "05e47cd00a210b2e3079cd9c09e34cbcb298cd0987d89651f36171923979f7c2",
   ],
 
   [
@@ -1031,7 +1076,7 @@ const approvedAutomationArtifactHashes = new Map([
   ],
   [
     "engineering/opengrep-reviewed-observations.json",
-    "db5b6566c861190a34923d96a9021b922bf18af43f262ae4c8cfec9a458d47fc",
+    "04dcd2cddf9b61e233da63a5def43465c308045e665fce1d94d04a6ee70c7099",
   ],
 
   [
@@ -1164,7 +1209,7 @@ const approvedAutomationArtifactHashes = new Map([
   ],
   [
     "scripts/assert-ci-db-results.mjs",
-    "9a1c05d33df9ca2e9e9267190772f5430829b99aeea88df21886fbb246372853",
+    "96b33d86f22f1865d1921409ec5b2c252dbfe8bb8e792d4676988a33ee14aa1a",
   ],
   [
     "scripts/getzilla_ci_timeout.py",
@@ -1348,7 +1393,7 @@ const approvedAutomationArtifactHashes = new Map([
   ],
   [
     "scripts/validate-runtime-env.sh",
-    "c1bd743255d6f3fa8c827795b438124ab9b32fc1df60a42c4ea3796f34642965",
+    "bf859da2c19461be804c41809918a268a76c517d88a61b27db172bf35946b252",
   ],
   // Local pre-push gate remains an additional check before the hosted gates run.
   [
@@ -1555,6 +1600,70 @@ const approvedDependencySpecifiers = new Map([
   ["zod", "^4.6.6"],
 ]);
 const approvedMigrationHashes = new Map([
+  [
+    "packages/db/migrations/0101_focus_group_category_quota.sql",
+    "139d1e99f164ee0c724a885c45e20edcdabb55f95bdc599e384dab77ad8355b7",
+  ],
+  [
+    "packages/db/migrations/0100_focus_group_benefit_terms.sql",
+    "8834c31533facd04286d9223a8b093503d5c0ee1a78bdc678c0b4394cd84c13a",
+  ],
+  [
+    "packages/db/migrations/0099_focus_group_consultations.sql",
+    "101a82d95e30b5b332f27ed23a2edab913a3b2081bca559916f0d5c826c92790",
+  ],
+  [
+    "packages/db/migrations/0098_focus_group_sales_manager.sql",
+    "af47f8adaceadfb59c09880defac7064feb5a29aec2648a35a5c49551cdf5262",
+  ],
+  [
+    "packages/db/migrations/meta/0101_snapshot.json",
+    "28efbfb7e8c27c02de0d29d73f482e3630be44d8ffb0701f175366128fdd7d95",
+  ],
+  [
+    "packages/db/migrations/meta/0100_snapshot.json",
+    "03d514d4cf9d72258f30335d2604ca07ec208e5d2ebd0435c6d749aac648fd92",
+  ],
+  [
+    "packages/db/migrations/meta/0099_snapshot.json",
+    "1132271e9499ff48432c4aab466375b326dab27bcd58661002baf64607b503cb",
+  ],
+  [
+    "packages/db/migrations/meta/0098_snapshot.json",
+    "fd9319af40ec9073a809c929471fe8ea0153daea37a5f532e39f57721d84f479",
+  ],
+  [
+    "packages/db/migrations/state/0101_manifest.json",
+    "f95c99f6285c3549cb599f769bccabfd0788a3d8bc910a6470bd79242b29c46a",
+  ],
+  [
+    "packages/db/migrations/state/0100_manifest.json",
+    "b8c1c283ac801fe59096eee442f1910a8ab4f9de35b02d54fce7fb98e6a95cea",
+  ],
+  [
+    "packages/db/migrations/state/0099_manifest.json",
+    "62fa2cbe60fb09c919caa07fd6dc1b1ff7725a916faeef8affc9e237f2a638f6",
+  ],
+  [
+    "packages/db/migrations/state/0098_manifest.json",
+    "9dcb27796af0fb6460a72fd511a7e906caa656141b61d1336b992621f176f903",
+  ],
+  [
+    "packages/db/migrations/state/0101_sql_objects.json",
+    "75a2389f961f38e8004eda2ee9da9fff6e22b7b28bd39759a957bcc308a44047",
+  ],
+  [
+    "packages/db/migrations/state/0100_sql_objects.json",
+    "e3582c27b316014e5b38acbcc988fc0d53d5f66990aec536cfb15c254d21869f",
+  ],
+  [
+    "packages/db/migrations/state/0099_sql_objects.json",
+    "f059cd1b287dfcb13443d14b1df3014f3ccecdb4801541b9adcbfad8c359ef2f",
+  ],
+  [
+    "packages/db/migrations/state/0098_sql_objects.json",
+    "b85d3ed0dbb750e28e07bf657f0fdff7a2a9104958b7a01dc2966f11ca67a967",
+  ],
   [
     "packages/db/migrations/0097_lead_manager_commission_hold.sql",
     "4bbe2e274b5a648d92aa2e97a869a1224ea5f73088e4c5670283c305d40d93a5",
@@ -2291,7 +2400,7 @@ const approvedMigrationHashes = new Map([
     "2b5870f64ef8a125e474b8bb404340b570b8c4e7291d964a3d2113e0958b1c42",
   ],
 
-  // Reviewed SQL0042вЂ“0050 and reconstructed metadata; no bytes changed.
+  // Reviewed SQL0042РІР‚вЂњ0050 and reconstructed metadata; no bytes changed.
   [
     "packages/db/migrations/0042_client_paid_orders.sql",
     "adc94b568ddee0b8e29244e5f602f1781b02aba70dfca3bc8048d9882e250d94",
@@ -2674,7 +2783,7 @@ const approvedMigrationHashes = new Map([
   ],
   [
     "packages/db/migrations/meta/_journal.json",
-    "0dc3de364b715c500e3eae93e4356777af5fa868ba1f4cd98cc84c742287c72f",
+    "e9575945a077b9723310b8d0f8f2b2dba1a47f610352efd4517b378b5ce68c02",
   ],
   [
     "packages/db/migrations/meta/0000_snapshot.json",
@@ -2786,7 +2895,7 @@ const approvedMigrationHashes = new Map([
   ],
   [
     "packages/db/migrations/meta/_journal.json",
-    "0dc3de364b715c500e3eae93e4356777af5fa868ba1f4cd98cc84c742287c72f",
+    "e9575945a077b9723310b8d0f8f2b2dba1a47f610352efd4517b378b5ce68c02",
   ],
   [
     "packages/db/migrations/0091_expert_service_offer.sql",
@@ -2814,6 +2923,26 @@ const approvedMigrationHashes = new Map([
   ],
 ]);
 const approvedDatabaseRelations = new Set([
+  "focus_group_chat_invites",
+  "focus_group_consultations",
+  "focus_group_installment_reminders",
+  "focus_group_members",
+  "focus_group_onboarding_requests",
+  "focus_group_organic_offers",
+  "focus_group_outstanding_commissions",
+  "focus_group_payment_intents",
+  "focus_group_payout_batches",
+  "focus_group_payout_decisions",
+  "focus_group_payout_items",
+  "focus_group_payout_runs",
+  "focus_group_pending_installments",
+  "focus_group_quota_assignments",
+  "focus_group_quota_categories",
+  "focus_group_quota_legacy",
+  "focus_group_refunds",
+  "focus_group_sale_notices",
+  "focus_group_sales_commissions",
+  "focus_group_sales_managers",
   "partners_lm_temp",
   "lm_contract_requests",
   "partners_lm_active",
@@ -4023,6 +4152,14 @@ export function isApprovedLargeScopeArtifact(
   read: () => string,
 ): boolean {
   const approvedSizes = new Map<string, number>([
+    ["packages/db/migrations/meta/0101_snapshot.json", 1300144],
+    ["packages/db/migrations/meta/0100_snapshot.json", 1293829],
+    ["packages/db/migrations/meta/0099_snapshot.json", 1292963],
+    ["packages/db/migrations/meta/0098_snapshot.json", 1286997],
+    ["packages/db/migrations/state/0101_sql_objects.json", 2075593],
+    ["packages/db/migrations/state/0100_sql_objects.json", 2054654],
+    ["packages/db/migrations/state/0099_sql_objects.json", 2049510],
+    ["packages/db/migrations/state/0098_sql_objects.json", 2043118],
     ["packages/db/migrations/meta/0097_snapshot.json", 1250755],
     ["packages/db/migrations/state/0097_sql_objects.json", 1973517],
     ["packages/db/migrations/meta/0096_snapshot.json", 1243926],

@@ -368,9 +368,22 @@ async function paidApplication(tx: ExpertCardTransaction, userId: string) {
   ).rows[0];
   if (publicWave?.applicationId)
     return { applicationId: publicWave.applicationId };
-  const enabled = await tx.execute<{ enabled: boolean }>(
-    sql`select coalesce(current_setting('ii_tonya.wave_workspace_enabled',true),'off')='on' as enabled`,
+  const enabled = await tx.execute<{
+    enabled: boolean;
+    focusScope: string | null;
+  }>(
+    sql`select coalesce(current_setting('ii_tonya.wave_workspace_enabled',true),'off')='on' as enabled, nullif(current_setting('ii_tonya.fg_card_scope',true),'') as "focusScope"`,
   );
+  if (enabled.rows[0]?.focusScope) {
+    const fg = await tx.execute<{ applicationId: string }>(
+      sql`select a.id as "applicationId" from expert_onboarding_applications a
+        where a.user_id=${userId}::uuid and a.verification_status in ('pending','approved')
+          and a.archived_at is null and a.archive_until_date is null
+          and fg_has_interview_access(a.user_id,${enabled.rows[0].focusScope})
+        for share of a`,
+    );
+    if (fg.rows[0]) return fg.rows[0];
+  }
   if (!enabled.rows[0]?.enabled) return null;
   const capability = await tx.execute<{ available: boolean }>(
     sql`select case when to_regprocedure('public.early_bird_paid_workspace(uuid)') is null then false else has_function_privilege(current_user,'public.early_bird_paid_workspace(uuid)','EXECUTE') end as available`,
@@ -685,6 +698,7 @@ export class PostgresExpertCardRepository {
     workBotKey: string;
   }>;
   private readonly transport: ExpertCardMaterialTransport | undefined;
+  private readonly focusGroupBotKey: string | undefined;
   private readonly waveWorkspace: boolean;
   constructor(
     private readonly db: DrizzleDb,
@@ -696,6 +710,7 @@ export class PostgresExpertCardRepository {
       semanticHelper?: SemanticHelper;
       richOnboarding?: boolean;
       waveWorkspace?: boolean;
+      focusGroupBotKey?: string;
       photoCustody?: CardPhotoCustody;
       geocode?: (
         address: string,
@@ -711,6 +726,7 @@ export class PostgresExpertCardRepository {
       !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u.test(options.workBotKey)
     )
       fail("card_invalid_configuration");
+    this.focusGroupBotKey = options.focusGroupBotKey;
     this.waveWorkspace = options.waveWorkspace === true;
     this.semanticHelper = options.semanticHelper;
     this.richOnboarding = options.richOnboarding ?? false;
@@ -734,6 +750,10 @@ export class PostgresExpertCardRepository {
         await tx.execute(
           sql`select set_config('ii_tonya.wave_workspace_enabled',${this.waveWorkspace ? "on" : "off"},true)`,
         );
+        if (this.focusGroupBotKey)
+          await tx.execute(
+            sql`select set_config('ii_tonya.fg_card_scope',${this.focusGroupBotKey},true)`,
+          );
         await tx.execute(sql`set local statement_timeout='2000ms'`);
         await tx.execute(sql`set local lock_timeout='1000ms'`);
         return work(tx);

@@ -1,4 +1,16 @@
+import {
+  declineFocusGroupOffer,
+  enterFocusGroupOffer,
+  focusGroupPartnerName,
+  hasFocusGroupInterest,
+  requestFocusGroupContact,
+} from "./focus-group-contacts.js";
+import { focusGroupCheckoutForBot } from "./focus-group-checkout.js";
 import { createLmPromo } from "./lm-promo.js";
+import { focusGroupInvitation } from "./focus-group-invitation.js";
+import { salesManagerRegistration } from "./focus-group-registration.js";
+import { sql } from "drizzle-orm";
+import type { LmInput } from "./lm-promo-dialog.js";
 import { createEarlyBirdReadOnlyStatus } from "./expert-early-bird-readonly-status.js";
 import { isInitializedEarlyBirdGatewayService } from "./expert-early-bird-runtime-composition.js";
 import type { PayerReceiptVault } from "@ii-tonya/integrations";
@@ -70,6 +82,7 @@ export function createExpertApplicantComposition(
   db: DrizzleDb,
   config: RuntimeConfig,
   capabilities?: {
+    focusGroupCheckout?: Parameters<typeof focusGroupCheckoutForBot>[2];
     cardFormLink?: (tg: string, final: boolean) => string;
     receipt?: { vault: PayerReceiptVault; retentionDays: number };
     checkout?: Parameters<
@@ -81,6 +94,14 @@ export function createExpertApplicantComposition(
   assertExpertApplicantConfig(config);
   if (config.features.expertApplicant !== true) return undefined;
   const scope = config.expertApplicant!;
+  const focusCheckout =
+    scope.focusGroupEnabled && capabilities?.focusGroupCheckout
+      ? focusGroupCheckoutForBot(
+          db,
+          scope.botKey,
+          capabilities.focusGroupCheckout,
+        )
+      : undefined;
   const sales = new PostgresExpertSeparatedSalesRepository(db, scope);
   const promoFunnel =
     scope.waitlistV4Enabled && scope.guideFileId
@@ -97,6 +118,70 @@ export function createExpertApplicantComposition(
             scope.waitlistLmContractUrl,
             capabilities?.cardFormLink,
           ),
+        }
+      : {}),
+    ...(scope.focusGroupEnabled
+      ? {
+          focusGroup: async (input: LmInput) => {
+            if (input.callbackData === "fg:profile:start") {
+              const result = await db.execute<{ allowed: boolean }>(
+                sql`select exists(select 1 from channel_identities c where
+                  c.bot_key = ${scope.botKey} and c.provider = 'telegram' and c.status = 'active'
+                  and c.external_id = ${input.telegramUserId} and c.external_chat_id = c.external_id
+                  and fg_has_interview_access(c.user_id, c.bot_key)) as allowed`,
+              );
+              return result.rows[0]?.allowed
+                ? { kind: "continue" as const, text: "/work_handoff" }
+                : {
+                    kind: "message" as const,
+                    text: "Запуск анкеты пока недоступен. Обратитесь к Татьяне.",
+                    buttons: [],
+                  };
+            }
+            return (
+              (await salesManagerRegistration(
+                input.text,
+                input.callbackData,
+                async () => {
+                  const rows = await db.execute<{ code: string | null }>(
+                    sql`select fg_register_sales_manager(${scope.botKey}, ${input.telegramUserId}::bigint) as code`,
+                  );
+                  return rows.rows[0]!.code;
+                },
+                async () => {
+                  const result = await db.execute<{
+                    orders: number;
+                    rubles: string;
+                  }>(
+                    sql`select count(c.member_id)::integer as orders,
+                      (coalesce(sum(c.commission_minor),0) / 100)::bigint::text as rubles
+                    from focus_group_sales_managers m
+                    left join focus_group_outstanding_commissions c on c.sales_manager_id = m.id
+                    where m.bot_key = ${scope.botKey} and m.telegram_user_id = ${input.telegramUserId}::bigint
+                    group by m.id`,
+                  );
+                  return result.rows[0];
+                },
+              )) ??
+              focusGroupInvitation(
+                input.text,
+                input.callbackData,
+                (code) =>
+                  enterFocusGroupOffer(db, scope, input.telegramUserId, code),
+                focusCheckout?.(input),
+                () => declineFocusGroupOffer(db, scope, input.telegramUserId),
+                (kind) =>
+                  requestFocusGroupContact(
+                    db,
+                    scope,
+                    input.telegramUserId,
+                    kind,
+                  ),
+                () => focusGroupPartnerName(db, scope, input.telegramUserId),
+                () => hasFocusGroupInterest(db, scope, input.telegramUserId),
+              )
+            );
+          },
         }
       : {}),
     separatedSalesEnabled: config.features.expertSeparatedSales === true,

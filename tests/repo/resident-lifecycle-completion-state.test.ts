@@ -127,6 +127,34 @@ it("reconstructs lifecycle75 from SQL with owned deferred delivery authority and
       tag: "0097_lead_manager_commission_hold",
       breakpoints: true,
     },
+    {
+      idx: 98,
+      version: "7",
+      when: 1793152800029,
+      tag: "0098_focus_group_sales_manager",
+      breakpoints: true,
+    },
+    {
+      idx: 99,
+      version: "7",
+      when: 1793152800030,
+      tag: "0099_focus_group_consultations",
+      breakpoints: true,
+    },
+    {
+      idx: 100,
+      version: "7",
+      when: 1793152800031,
+      tag: "0100_focus_group_benefit_terms",
+      breakpoints: true,
+    },
+    {
+      idx: 101,
+      version: "7",
+      when: 1793152800032,
+      tag: "0101_focus_group_category_quota",
+      breakpoints: true,
+    },
   ]);
   expect(journal.at(-1).when).toBeGreaterThan(journal.at(-2).when);
 });

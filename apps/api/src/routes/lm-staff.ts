@@ -21,6 +21,25 @@ export interface LmStaffCapability {
     reason: string,
     actor: string,
   ): Promise<boolean>;
+  decideFocusGroupPayout?: (
+    batch: string,
+    action: "paid" | "defer",
+    actor: string,
+    reason: string | null,
+  ) => Promise<boolean>;
+  listFocusGroupConsultations?: (after: string | null) => Promise<string>;
+  listAnnulledFocusSeats?: (after: string) => Promise<string[]>;
+  setFocusQuota?: (
+    category: string,
+    capacity: number,
+    actor: string,
+  ) => Promise<boolean>;
+  assignFocusQuota?: (
+    category: string,
+    target: string,
+    actor: string,
+  ) => Promise<boolean>;
+  requestOnboarding?: (target: string, actor: string) => Promise<boolean>;
   payoutStatus(id: string): Promise<string | undefined>;
   markPaid(id: string, actor: string): Promise<boolean>;
 }
@@ -114,6 +133,30 @@ export const lmStaffRoutes: FastifyPluginAsync<{
       const actorId = String(actor?.id);
       if (
         !cb &&
+        c.listFocusGroupConsultations &&
+        c.managerIds.size === 1 &&
+        c.managerIds.has(actorId) &&
+        !actor?.is_bot &&
+        message?.chat?.type === "private" &&
+        String(message.chat.id) === actorId &&
+        typeof message.text === "string"
+      ) {
+        const page = message.text.match(
+          new RegExp("^/fg_leads(?: (" + uuid + "))?$", "u"),
+        );
+        if (page) {
+          if (!limiter.consume(actorId, 30, 60000))
+            return reply.code(429).send({ error: "rate_limited" });
+          return {
+            method: "sendMessage",
+            chat_id: actorId,
+            protect_content: true,
+            text: await c.listFocusGroupConsultations(page[1] ?? null),
+          };
+        }
+      }
+      if (
+        !cb &&
         c.cardFormLink &&
         message?.chat?.type === "private" &&
         String(message.chat.id) === actorId &&
@@ -159,6 +202,98 @@ export const lmStaffRoutes: FastifyPluginAsync<{
         text,
         protect_content: true,
       });
+      if (!cb && typeof message.text === "string") {
+        const page = message.text.match(
+          /^\/fg_overdue(?:@ii_tonya_staff_bot)?(?: ([1-9]\d{0,15}))?$/u,
+        );
+        if (page && c.listAnnulledFocusSeats) {
+          const ids = await c.listAnnulledFocusSeats(page[1] ?? "0");
+          return say(
+            ids.length
+              ? "Места аннулированы. Сверьте первый взнос и оформите решение о возврате или переносе в учёте. Telegram ID: " +
+                  ids.join(", ") +
+                  (ids.length === 20
+                    ? "\nПродолжение: /fg_overdue " + ids.at(-1)
+                    : "")
+              : "Аннулированных мест на этой странице нет.",
+          );
+        }
+        const quota = message.text.match(
+          /^\/fg_quota(?:@ii_tonya_staff_bot)? (1[0-5]) ([\p{L}\p{N}][\p{L}\p{N} -]{0,63})$/u,
+        );
+        if (quota && c.setFocusQuota)
+          return say(
+            (await c.setFocusQuota(quota[2]!.trim(), Number(quota[1]), actorId))
+              ? "Квота категории сохранена."
+              : "Квота меньше числа занятых мест.",
+          );
+        const category = message.text.match(
+          /^\/fg_category(?:@ii_tonya_staff_bot)? ([1-9]\d{0,15}) ([\p{L}\p{N}][\p{L}\p{N} -]{0,63})$/u,
+        );
+        if (
+          category &&
+          c.assignFocusQuota &&
+          Number.isSafeInteger(Number(category[1]))
+        )
+          return say(
+            (await c.assignFocusQuota(
+              category[2]!.trim(),
+              category[1]!,
+              actorId,
+            ))
+              ? "Категория участника сохранена."
+              : "Проверьте участника, категорию и действующую бронь.",
+          );
+        if (
+          /^\/fg_(?:category|quota)(?:@ii_tonya_staff_bot)?(?: |$)/u.test(
+            message.text,
+          ) &&
+          c.setFocusQuota
+        )
+          return say(
+            "Настроить места: /fg_quota 15 Название категории\nНазначить участнику: /fg_category Telegram_ID Название категории",
+          );
+      }
+      if (!cb && c.decideFocusGroupPayout && typeof message.text === "string") {
+        const decision = message.text.match(
+          new RegExp(
+            "^/fg_(paid|defer)(?:@ii_tonya_staff_bot)? (" +
+              uuid +
+              ")(?: (.{1,500}))?$",
+            "u",
+          ),
+        );
+        if (decision) {
+          const action = decision[1] === "paid" ? "paid" : "defer";
+          const reason = decision[3]?.trim() || null;
+          if ((action === "defer") !== (reason !== null))
+            return say("Для отсрочки укажите причину после номера выплаты.");
+          const saved = await c.decideFocusGroupPayout(
+            decision[2]!,
+            action,
+            actorId,
+            reason,
+          );
+          return say(
+            saved
+              ? "Решение по выплате менеджеру сохранено."
+              : "Выплата уже обработана или недоступна.",
+          );
+        }
+      }
+      if (!cb && c.requestOnboarding && typeof message.text === "string") {
+        const target = message.text.match(
+          /^\/start_onboarding(?:@ii_tonya_staff_bot)? ([1-9]\d{0,15})$/u,
+        )?.[1];
+        if (target && Number.isSafeInteger(Number(target))) {
+          const queued = await c.requestOnboarding(target, actorId);
+          return say(
+            queued
+              ? "Заявка на запуск анкеты сохранена."
+              : "Участник с подтверждённым первым платежом не найден.",
+          );
+        }
+      }
       const done = (ok: boolean) =>
         say(
           ok
@@ -182,6 +317,18 @@ export const lmStaffRoutes: FastifyPluginAsync<{
           )
         )
           return { ok: true };
+        const fg = cb.data.match(
+          new RegExp("^fg:(paid|defer):(" + uuid + ")$", "u"),
+        );
+        if (fg && c.decideFocusGroupPayout) {
+          if (fg[1] === "defer")
+            return say(
+              `Чтобы отложить выплату, отправьте /fg_defer ${fg[2]} и укажите причину.`,
+            );
+          return done(
+            await c.decideFocusGroupPayout(fg[2]!, "paid", actorId, null),
+          );
+        }
         const match = cb.data.match(actionPattern);
         if (!match) return { ok: true };
         const [, action, id] = match;

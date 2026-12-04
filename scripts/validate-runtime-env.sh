@@ -76,11 +76,23 @@ if [[ -n "$release_sha" ]]; then
       SELARTI_COMPANY_ID SELARTI_TASK_ID SELARTI_AI_ID
   [[ "$(flag_value TELEGRAM_ENABLED)" == false ]] ||
     require_keys TELEGRAM_ENABLED TELEGRAM_BOT_TOKEN TELEGRAM_WEBHOOK_SECRET
-  # SCRUM-518: payments may be enabled only as a guarded live pilot: direct YooKassa,
-  # exactly one allow-listed principal and a cap of at most 10 RUB. Otherwise off.
-  for key in PAYMENT_PROVIDER YOOKASSA_ENABLED PAYMENTS_PILOT_ALLOWLIST PAYMENTS_PILOT_MAX_AMOUNT_RUB PAYMENTS_PILOT_CHECKOUT_ENABLED; do
+  # Both direct-shop modes require the same merchant and receipt configuration.
+  for key in PAYMENT_PROVIDER YOOKASSA_ENABLED YOOKASSA_MODE PAYMENTS_PILOT_ALLOWLIST PAYMENTS_PILOT_MAX_AMOUNT_RUB PAYMENTS_PILOT_CHECKOUT_ENABLED FOCUS_GROUP_CHECKOUT_ENABLED FOCUS_GROUP_ENABLED; do
     [[ "$(grep -c "^$key=" "$runtime_env")" -le 1 ]] || fail "$key must occur at most once"
   done
+  for key in FOCUS_GROUP_CHECKOUT_ENABLED FOCUS_GROUP_ENABLED PAYMENTS_PILOT_CHECKOUT_ENABLED; do
+    ! grep -q "^$key=" "$runtime_env" || grep -Eqx "$key=(true|false)" "$runtime_env" || fail "$key must be true or false"
+  done
+  fg_checkout="$(flag_value FOCUS_GROUP_CHECKOUT_ENABLED)"
+  if [[ "$fg_checkout" == true ]]; then
+    for key in FOCUS_GROUP_ENABLED EXPERT_APPLICANT_ENABLED PAYMENTS_ENABLED; do
+      grep -Fxq "$key=true" "$runtime_env" || fail "FOCUS_GROUP_CHECKOUT_ENABLED requires $key=true"
+    done
+    ! grep -Eq '^PAYMENTS_PILOT_(ALLOWLIST|MAX_AMOUNT_RUB)=' "$runtime_env" ||
+      fail "focus-group checkout conflicts with payments pilot configuration"
+    [[ "$(flag_value PAYMENTS_PILOT_CHECKOUT_ENABLED)" == false ]] ||
+      fail "focus-group checkout conflicts with pilot checkout"
+  fi
   if [[ "$(flag_value PAYMENTS_ENABLED)" == true ]]; then
     grep -Fx 'PAYMENT_PROVIDER=yookassa' "$runtime_env" >/dev/null ||
       fail "PAYMENTS_ENABLED=true requires PAYMENT_PROVIDER=yookassa"
@@ -88,10 +100,12 @@ if [[ -n "$release_sha" ]]; then
       fail "PAYMENTS_ENABLED=true requires YOOKASSA_ENABLED=true"
     grep -Fx 'YOOKASSA_MODE=live' "$runtime_env" >/dev/null ||
       fail "payments pilot requires YOOKASSA_MODE=live"
-    grep -Eqx 'PAYMENTS_PILOT_ALLOWLIST=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[1-9][0-9]{0,19})' "$runtime_env" ||
-      fail "PAYMENTS_ENABLED=true requires PAYMENTS_PILOT_ALLOWLIST with exactly one id"
-    grep -Eqx 'PAYMENTS_PILOT_MAX_AMOUNT_RUB=([1-9]|10)' "$runtime_env" ||
-      fail "PAYMENTS_ENABLED=true requires PAYMENTS_PILOT_MAX_AMOUNT_RUB between 1 and 10"
+    if [[ "$fg_checkout" != true ]]; then
+      grep -Eqx 'PAYMENTS_PILOT_ALLOWLIST=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[1-9][0-9]{0,19})' "$runtime_env" ||
+        fail "PAYMENTS_ENABLED=true requires PAYMENTS_PILOT_ALLOWLIST with exactly one id"
+      grep -Eqx 'PAYMENTS_PILOT_MAX_AMOUNT_RUB=([1-9]|10)' "$runtime_env" ||
+        fail "PAYMENTS_ENABLED=true requires PAYMENTS_PILOT_MAX_AMOUNT_RUB between 1 and 10"
+    fi
     grep -Eqx 'YOOKASSA_SHOP_ID=[0-9]{1,32}' "$runtime_env" || fail "payments pilot requires numeric YOOKASSA_SHOP_ID"
     grep -Eqx 'YOOKASSA_SECRET_KEY=[^[:space:]]{8,256}' "$runtime_env" || fail "payments pilot requires YOOKASSA_SECRET_KEY"
     grep -Fx 'YOOKASSA_SECRET_REF=env://YOOKASSA_SECRET_KEY' "$runtime_env" >/dev/null ||
