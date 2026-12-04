@@ -23,8 +23,9 @@ afterAll(() => {
 
 describe("production landing prerender", () => {
   it("publishes the complete landing in raw HTML before JavaScript runs", () => {
-    expect(document).toContain("<h1>Привет, я ии-Тоня");
-    expect(document.match(/<details\b/gu)).toHaveLength(20);
+    expect(document).toContain("Ваше призвание — практика.");
+    expect(document).toContain('src="/home-v1/brand-avatar.webp"');
+    expect(document).toContain('href="https://t.me/ii_tonya_experts_promo"');
     expect(document.match(/<main\b/gu)).toHaveLength(1);
     expect(document).toContain('data-prerendered="true"');
     expect(document).not.toContain('<main id="app"></main>');
@@ -34,8 +35,8 @@ describe("production landing prerender", () => {
     const script = document.match(/<script type="module"[^>]+src="([^"]+)"/u);
     expect(script).not.toBeNull();
     const scriptPath = script?.[1]?.replace(/^\//u, "") ?? "";
-    expect(statSync(join(outputDirectory, scriptPath)).size).toBeLessThanOrEqual(
-      15 * 1024,
-    );
+    expect(
+      statSync(join(outputDirectory, scriptPath)).size,
+    ).toBeLessThanOrEqual(15 * 1024);
   });
 });

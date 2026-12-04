@@ -587,14 +587,23 @@ async function secondRichFixture(tag = "#тревожность") {
     prepareReview,
   };
 }
+function upcomingWeekday(weekday: number) {
+  const date = new Date();
+  date.setUTCDate(
+    date.getUTCDate() + 7 + ((weekday - date.getUTCDay() + 7) % 7),
+  );
+  return date.toISOString().slice(0, 10);
+}
+
 it("initial owner schedule joins exact full card review and maps approved services privately", async () => {
   const f = await secondRichFixture();
   const send = async (text: string) =>
     (await f.repo.scheduleAction({ ...event(f.work), text })).pageText;
+  const date = upcomingWeekday(2);
   expect(await send("/slots_setup")).toContain("Москва");
   for (const answer of [
     "2",
-    "2026-11-10 2026-11-10",
+    `${date} ${date}`,
     "2",
     "09:00-13:00",
     "нет",
@@ -1649,20 +1658,14 @@ it("actual authenticated work ingress keeps ordinary profile input and exposes c
     );
     expect(ordinary.statusCode).toBe(200);
     expect(ordinary.json().text).not.toContain("Какие даты");
-    for (const a of [
-      "2",
-      "2026-11-11 2026-11-11",
-      "3",
-      "09:00-13:00",
-      "нет",
-      "15",
-    ])
+    const date = upcomingWeekday(3);
+    for (const a of ["2", `${date} ${date}`, "3", "09:00-13:00", "нет", "15"])
       expect((await send("/slots_answer " + a)).statusCode).toBe(200);
     let previous = (await send("/slots_preview")).json().text as string;
     while (previous.split("\n").at(-1)!.startsWith("/slots_page"))
       previous = (await send(previous.split("\n").at(-1)!)).json().text;
     const staleConfirmation = previous.split("\n").at(-1)!;
-    const invalidRaw = "2026-11-11 09:00-09:30 Консультация";
+    const invalidRaw = `${date} 09:00-09:30 Консультация`;
     expect((await send("/slots_import\n" + invalidRaw)).json().text).toContain(
       "Импорт сохранён",
     );
@@ -1682,8 +1685,7 @@ it("actual authenticated work ingress keeps ordinary profile input and exposes c
       raw_input: invalidRaw,
       errors: 1,
     });
-    const validRaw =
-      '2026-11-11,09:00,10:00,"Консультация"\n2026-11-11,10:15,11:15,"Консультация"';
+    const validRaw = `${date},09:00,10:00,"Консультация"\n${date},10:15,11:15,"Консультация"`;
     expect((await send("/slots_import\n" + validRaw)).json().text).toContain(
       "Импорт сохранён",
     );
