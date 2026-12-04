@@ -85,6 +85,7 @@ describe("expert residency referral scope boundary", () => {
       "packages/db/migrations/0095_lead_manager_payout_review.sql",
       "packages/db/migrations/0096_lead_manager_card_destination.sql",
       "packages/db/migrations/0097_lead_manager_commission_hold.sql",
+      "packages/db/migrations/0098_focus_group_sales_manager.sql",
       "packages/db/migrations/meta/0018_snapshot.json",
       "packages/db/migrations/meta/0021_snapshot.json",
       "packages/db/migrations/meta/0076_snapshot.json",
@@ -107,6 +108,7 @@ describe("expert residency referral scope boundary", () => {
       "packages/db/migrations/meta/0095_snapshot.json",
       "packages/db/migrations/meta/0096_snapshot.json",
       "packages/db/migrations/meta/0097_snapshot.json",
+      "packages/db/migrations/meta/0098_snapshot.json",
       "packages/db/migrations/meta/_journal.json",
       "packages/db/migrations/state/0076_manifest.json",
       "packages/db/migrations/state/0076_sql_objects.json",
@@ -148,6 +150,8 @@ describe("expert residency referral scope boundary", () => {
       "packages/db/migrations/state/0096_sql_objects.json",
       "packages/db/migrations/state/0097_manifest.json",
       "packages/db/migrations/state/0097_sql_objects.json",
+      "packages/db/migrations/state/0098_manifest.json",
+      "packages/db/migrations/state/0098_sql_objects.json",
     ]);
     expect([...EXPERT_RESIDENCY_ALLOWED_RELATIONS].sort()).toEqual([
       "booking_handoff_revocation_receipts",
