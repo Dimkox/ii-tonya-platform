@@ -161,6 +161,13 @@ describe("B1 schema/migration parity", () => {
         tag: "0101_focus_group_category_quota",
         breakpoints: true,
       },
+      {
+        idx: 102,
+        version: "7",
+        when: 1793152800033,
+        tag: "0102_focus_group_manager_contracts_and_receipts",
+        breakpoints: true,
+      },
     ]);
   });
   it("mirrors every B3 policy numeric and derived-cost bound in Drizzle", () => {

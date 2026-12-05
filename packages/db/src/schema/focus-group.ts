@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  boolean,
   check,
   date,
   foreignKey,
@@ -49,6 +50,45 @@ export const focusGroupSalesManagers = pgTable(
     check(
       "focus_group_sales_managers_telegram_user_id_check",
       sql`telegram_user_id > 0`,
+    ),
+  ],
+);
+
+export const focusGroupManagerContracts = pgTable(
+  "focus_group_manager_contracts",
+  {
+    managerId: uuid("manager_id")
+      .primaryKey()
+      .references(() => focusGroupSalesManagers.id),
+    fullName: text("full_name").notNull(),
+    inn: text().notNull(),
+    signedOn: date("signed_on").notNull(),
+    contractRef: text("contract_ref").notNull(),
+    publicName: text("public_name"),
+    publicNameApproved: boolean("public_name_approved")
+      .default(false)
+      .notNull(),
+  },
+  () => [
+    check(
+      "focus_group_manager_contracts_full_name_check",
+      sql`length(trim(full_name)) between 2 and 200 and full_name !~ '[[:cntrl:]]'`,
+    ),
+    check(
+      "focus_group_manager_contracts_inn_check",
+      sql`inn ~ '^([0-9]{10}|[0-9]{12})$'`,
+    ),
+    check(
+      "focus_group_manager_contracts_signed_on_check",
+      sql`isfinite(signed_on)`,
+    ),
+    check(
+      "focus_group_manager_contracts_contract_ref_check",
+      sql`contract_ref ~ '^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$'`,
+    ),
+    check(
+      "fg_contract_public_name",
+      sql`(public_name is null and not public_name_approved) or (public_name is not null and public_name_approved and length(trim(public_name)) between 1 and 64 and public_name !~ '[[:cntrl:][:digit:]]')`,
     ),
   ],
 );
@@ -129,6 +169,10 @@ export const focusGroupPaymentIntents = pgTable(
     dispatchStartedAt: timestamp("dispatch_started_at", { withTimezone: true }),
     attempt: integer("attempt").notNull().default(1),
     capturedAt: timestamp("captured_at", { withTimezone: true }),
+    secondReceiptStatus: text("second_receipt_status"),
+    secondReceiptDueAt: timestamp("second_receipt_due_at", {
+      withTimezone: true,
+    }),
   },
   (table) => [
     foreignKey({
@@ -146,6 +190,13 @@ export const focusGroupPaymentIntents = pgTable(
       .where(
         sql`${table.payerUserId} is not null and ${table.capturedAt} is not null and ${table.capturedAt} <= ${table.expiresAt}`,
       ),
+    index("fg_second_receipt_due")
+      .on(table.secondReceiptDueAt, table.id)
+      .where(sql`second_receipt_status='pending'`),
+    check(
+      "fg_second_receipt_status",
+      sql`(second_receipt_status is null and second_receipt_due_at is null) or (second_receipt_status is not null and installment=2 and captured_at is not null and ((second_receipt_status='pending' and second_receipt_due_at is not null and isfinite(second_receipt_due_at)) or (second_receipt_status in ('sending','sent','unavailable','unknown') and second_receipt_due_at is null)))`,
+    ),
     unique("focus_group_payment_intents_member_id_installment_key").on(
       table.memberId,
       table.installment,

@@ -3,6 +3,7 @@ import {
   listFocusGroupConsultations,
 } from "./focus-group-contacts.js";
 import { createPromoSupport } from "./promo-support.js";
+import { drainFocusGroupInstallmentReceipt } from "./focus-group-installment-receipt.js";
 import { createPromoSupportStore } from "./promo-support-store.js";
 import { createLmCards } from "./lm-cards.js";
 import { sql } from "drizzle-orm";
@@ -244,6 +245,12 @@ export function createLmComposition(
       : {}),
     ...(cards ? { cards } : {}),
     async drain() {
+      if (scope.focusGroupEnabled)
+        await drainFocusGroupInstallmentReceipt(
+          db,
+          scope,
+          destination.promoToken,
+        );
       if (validated && scope.focusGroupEnabled) {
         if (validated.staff.managerIds.size === 1) {
           const [manager] = validated.staff.managerIds;
@@ -360,7 +367,7 @@ export function createLmComposition(
             where intent_id=${notice.id}::uuid`);
           try {
             await sendFocusGroupSaleNotice(
-              validated.destination.staffToken,
+              { ...validated.destination, promoToken: destination.promoToken },
               chat,
               notice.participant,
               notice.kind,
@@ -376,11 +383,15 @@ export function createLmComposition(
             id: string;
             manager: string;
             paid: boolean;
+            publicName: string | null;
+            contractRef: string | null;
             orders: number;
             rubles: string;
           }>(sql`
-            select b.id, b.state='PAID_TO_MANAGER' as paid, m.telegram_user_id::text as manager, totals.orders, totals.rubles
+            select b.id, b.state='PAID_TO_MANAGER' as paid, m.telegram_user_id::text as manager, totals.orders, totals.rubles,
+              case when mc.public_name_approved then mc.public_name end as "publicName", mc.contract_ref as "contractRef"
             from focus_group_payout_batches b join focus_group_sales_managers m on m.id=b.sales_manager_id
+            left join focus_group_manager_contracts mc on mc.manager_id=m.id
             cross join lateral (select count(*)::integer as orders, (sum(i.commission_minor)/100)::bigint::text as rubles
               from focus_group_payout_items i where i.batch_id=b.id) totals
             where m.bot_key=${scope.botKey} and (
@@ -422,12 +433,14 @@ export function createLmComposition(
             participant: string;
             days: number;
             deadline: string;
+            graceEnds: string;
           }>(sql`
             select r.member_id,r.recipient,p.manager_chat_id::text,p.telegram_user_id::text as participant,r.days_before as days,
-              to_char(p.deadline at time zone 'Europe/Moscow','DD.MM.YYYY HH24:MI') as deadline
+              to_char(p.deadline at time zone 'Europe/Moscow','DD.MM.YYYY HH24:MI') as deadline,
+              to_char((p.deadline + interval '72 hours') at time zone 'Europe/Moscow','DD.MM.YYYY HH24:MI') as "graceEnds"
             from focus_group_installment_reminders r join focus_group_pending_installments p using(member_id)
             where p.bot_key=${scope.botKey} and r.delivered_at is null
-              and fg_reminder_stage(p.deadline,now())=r.days_before
+              and fg_reminder_stage(p.deadline,now())=r.days_before and now() <= p.deadline + interval '72 hours'
               and (r.last_attempt_at is null or r.last_attempt_at<now()-interval '3 minutes')
             order by p.deadline,r.member_id,r.recipient limit 1 for update of r skip locked`);
           const reminder = pending.rows[0];
@@ -444,6 +457,8 @@ export function createLmComposition(
                 ? (reminder.manager_chat_id ?? validated.destination.chatId)
                 : reminder.participant,
               reminder,
+              globalThis.fetch,
+              validated.destination.chatId,
             );
           } catch {
             return;
@@ -523,8 +538,12 @@ export function createLmComposition(
           LmEvent & { id: string; lease: string }
         >(sql`
           with next as (
-            select id from lm_events
+            select e.id from lm_events e
              where ${allowedKinds} and delivered_at is null and (claimed_at is null or claimed_at < now() - interval '3 minutes')
+               and (e.kind <> 'promo_accrued' or exists (
+                 select 1 from lm_commissions_log credit join partners_lm_temp owner on owner.id=credit.partner_id
+                 where credit.transaction_id=e.request_id and owner.tg_user_id=e.tg_user_id and owner.bot_key=${scope.botKey}
+               ))
              order by created_at, id for update skip locked limit 1
           )
           update lm_events e set claimed_at = clock_timestamp() from next where next.id = e.id
@@ -533,9 +552,13 @@ export function createLmComposition(
               select jsonb_build_object('first_payment', not exists (
                 select 1 from lm_commissions_log prior where prior.partner_id=l.partner_id
                   and (prior.date_created,prior.transaction_id)<(l.date_created,l.transaction_id)
-              ), 'status',p.status)
+              ), 'status',p.status) || case when l.focus_group_payment_id is not null then
+                jsonb_build_object('focus_group', true, 'balance', (
+                  select coalesce(sum(v.amount),0) from lm_commission_positions v
+                  where v.partner_id=p.id and v.payment_status<>'PAID' and v.refunded_at is null
+                )) else '{}'::jsonb end
               from lm_commissions_log l join partners_lm_temp p on p.id=l.partner_id
-              where l.transaction_id=e.request_id and p.tg_user_id=e.tg_user_id
+              where l.transaction_id=e.request_id and p.tg_user_id=e.tg_user_id and p.bot_key=${scope.botKey}
             ), '{}'::jsonb) else e.payload end as payload,
             e.claimed_at::text as lease
         `);

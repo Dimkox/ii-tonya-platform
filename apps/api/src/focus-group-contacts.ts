@@ -93,14 +93,15 @@ export async function focusGroupPartnerName(
 ) {
   const match = await db.execute<{
     name: string;
-  }>(sql`select p.public_payload->>'displayName' as name
+  }>(sql`select coalesce(mc.public_name, p.public_payload->>'displayName') as name
     from focus_group_members m
     left join focus_group_sales_managers sales on sales.id=m.sales_manager_id and sales.bot_key=m.bot_key
+    left join focus_group_manager_contracts mc on mc.manager_id=sales.id and mc.public_name_approved
     left join partners_lm_temp lm on lm.id=m.lead_manager_id and lm.bot_key=m.bot_key
-    join channel_identities c on c.provider='telegram' and c.bot_key=m.bot_key and c.status='active'
+    left join channel_identities c on c.provider='telegram' and c.bot_key=m.bot_key and c.status='active'
       and c.external_id=coalesce(sales.telegram_user_id,lm.tg_user_id)::text and c.external_chat_id=c.external_id
-    join users u on u.id=c.user_id and u.active
-    join experts_published p on p.user_id=u.id and p.active
+    left join users u on u.id=c.user_id and u.active
+    left join experts_published p on p.user_id=u.id and p.active
     where m.bot_key=${scope.botKey} and m.telegram_user_id=${chat}::bigint order by p.created_at desc,p.expert_id limit 1`);
   return match.rows[0]?.name ?? null;
 }

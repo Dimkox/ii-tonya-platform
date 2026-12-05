@@ -22,11 +22,30 @@ it.each([
   "/start MP_REG",
   "заявка",
   "/start REF_123",
+  "/start card_12345678",
+  "/start promo_12345678",
 ])("preserves the existing handler for %s", async (text) => {
   const enter = vi.fn();
   expect(await focusGroupInvitation(text, undefined, enter)).toBeNull();
   expect(enter).not.toHaveBeenCalled();
 });
+
+it.each(["/start REF_0123456789AB", "REF_0123456789AB", "/start summer2026"])(
+  "offers organic entry on %s only when eligible and preserves the original route otherwise",
+  async (command) => {
+    const enter = vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce("SELF_SERVICE")
+      .mockResolvedValueOnce("MANAGER");
+    expect(await focusGroupInvitation(command, undefined, enter)).toBeNull();
+    expect(
+      (await focusGroupInvitation(command, undefined, enter))?.text,
+    ).toContain("Ранняя посадка");
+    expect(await focusGroupInvitation(command, undefined, enter)).toBeNull();
+    expect(enter.mock.calls).toEqual([[null], [null], [null]]);
+  },
+);
 
 it("offers only configured checkout and maps buttons to fixed installment choices", async () => {
   const enter = vi.fn(async () => "MANAGER");

@@ -26,6 +26,7 @@ it("leases only promo events with the guest capability and never exposes a staff
       features: { expertApplicant: true },
       expertApplicant: {
         waitlistLmEnabled: true,
+        botKey: "promo",
         botId: "22222",
         botToken: "22222:promo",
       },
@@ -34,10 +35,20 @@ it("leases only promo events with the guest capability and never exposes a staff
       LM_STAFF_ENABLED: "false",
     });
     expect(c?.staff).toBeUndefined();
+    for (const [tg, bot] of [
+      [777, "promo"],
+      [778, "other"],
+    ] as const) {
+      const resident = await fixture.createUser();
+      await fixture.db.execute(sql`select lm_consent(${tg},${bot})`);
+      await fixture.db
+        .execute(sql`insert into lm_commissions_log(partner_id,resident_user_id,wave_intent_id)
+        select id,${resident}::uuid,gen_random_uuid() from partners_lm_temp where tg_user_id=${tg}`);
+    }
     await fixture.db
       .execute(sql`insert into lm_events(kind,tg_user_id,request_id,payload) values
       ('staff_contract',888,gen_random_uuid(),'{"full_name":"private staff application"}'),
-      ('promo_accrued',777,gen_random_uuid(),'{"amount":1000}')`);
+      ('promo_accrued',776,gen_random_uuid(),'{"amount":1000}')`);
     await c!.drain();
     await c!.drain();
     expect(send).toHaveBeenCalledTimes(1);
@@ -50,9 +61,13 @@ it("leases only promo events with the guest capability and never exposes a staff
     const body = JSON.parse(String(send.mock.calls[0]?.[1]?.body));
     expect(body.text).toMatch(/1\s?000 ₽/u);
     const queued = await fixture.db.execute(
-      sql`select kind from lm_events where delivered_at is null and claimed_at is null`,
+      sql`select tg_user_id::text as recipient from lm_events where delivered_at is null and claimed_at is null order by tg_user_id`,
     );
-    expect(queued.rows).toEqual([{ kind: "staff_contract" }]);
+    expect(queued.rows).toEqual([
+      { recipient: "776" },
+      { recipient: "778" },
+      { recipient: "888" },
+    ]);
   } finally {
     vi.unstubAllGlobals();
   }
@@ -77,6 +92,7 @@ it("marks only the earliest ledger credit for the partner, even when both notice
       expertApplicant: {
         waitlistLmEnabled: true,
         botId: "22222",
+        botKey: "promo",
         botToken: "22222:promo",
       },
     } as RuntimeConfig;

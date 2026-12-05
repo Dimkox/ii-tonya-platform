@@ -5,6 +5,7 @@ import {
   sendFocusGroupOnboardingInvite,
   sendFocusGroupPayoutNotice,
   sendFocusGroupPaidConfirmation,
+  sendFocusGroupInstallmentReminder,
   sendFocusGroupSaleNotice,
   sendFocusGroupEnrollmentReminder,
 } from "./lm-notifications.js";
@@ -21,6 +22,59 @@ const event = {
   request_id: "request",
   payload: { file_id: "opaque", media_type: "document", full_name: "Тест" },
 };
+it("keeps a staff copy of the reminder when the manager has never opened the staff bot", async () => {
+  const send = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json(
+        { ok: false, description: "Bad Request: chat not found" },
+        { status: 400 },
+      ),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ ok: true, result: { message_id: 7 } }),
+    );
+  await sendFocusGroupInstallmentReminder(
+    destination.staffToken,
+    "99",
+    {
+      recipient: "staff",
+      participant: "123",
+      days: 7,
+      deadline: "22.12.2026 10:00",
+      graceEnds: "25.12.2026 10:00",
+    },
+    send,
+    destination.chatId,
+  );
+  expect(
+    send.mock.calls.map(
+      ([, options]) => JSON.parse(String(options?.body)).chat_id,
+    ),
+  ).toEqual(["99", destination.chatId]);
+});
+it("explains the remaining three-day payment window on an overdue installment", async () => {
+  const send = vi
+    .fn<typeof fetch>()
+    .mockResolvedValue(Response.json({ ok: true, result: { message_id: 7 } }));
+  await sendFocusGroupInstallmentReminder(
+    destination.promoToken,
+    "99",
+    {
+      recipient: "participant",
+      participant: "99",
+      days: -1,
+      deadline: "22.12.2026 10:00",
+      graceEnds: "25.12.2026 10:00",
+    },
+    send,
+  );
+  const body = JSON.parse(String(send.mock.calls[0]?.[1]?.body));
+  expect(body.text).toContain("25.12.2026 10:00");
+  expect(body.reply_markup.inline_keyboard[0][0].callback_data).toBe(
+    "fg:pay:second",
+  );
+});
 it("relays a promo-bot scan to the staff group without exposing the promo download URL or foreign file_id", async () => {
   const calls: Array<{ url: string; options?: RequestInit }> = [];
   const send = vi.fn(
@@ -240,7 +294,14 @@ it("sends the payout total and batch-specific actions to the staff group", async
   await sendFocusGroupPayoutNotice(
     destination.staffToken,
     destination.chatId,
-    { id: "batch", manager: "99", orders: 5, rubles: "60000" },
+    {
+      id: "batch",
+      manager: "99",
+      orders: 5,
+      rubles: "60000",
+      publicName: "Анна",
+      contractRef: "MP-25",
+    },
     send,
   );
   const [url, opts] = send.mock.calls[0]!;
@@ -248,6 +309,8 @@ it("sends the payout total and batch-specific actions to the staff group", async
   const body = JSON.parse(String(opts?.body));
   expect(body.chat_id).toBe(destination.chatId);
   expect(body.text).toContain("60000 ₽");
+  expect(body.text).toContain("Анна");
+  expect(body.text).toContain("MP-25");
   expect(
     body.reply_markup.inline_keyboard[0].map(
       (b: { callback_data: string }) => b.callback_data,
@@ -280,20 +343,14 @@ it.each([
   ["first", "первый взнос"],
   ["second", "12 500 ₽"],
 ] as const)(
-  "sends the %s sale notice through the staff bot",
+  "routes the %s sale notice through the recipient's bot",
   async (kind, expected) => {
     const send = vi
       .fn<typeof fetch>()
       .mockResolvedValue(
         Response.json({ ok: true, result: { message_id: 7 } }),
       );
-    await sendFocusGroupSaleNotice(
-      destination.staffToken,
-      "99",
-      "123",
-      kind,
-      send,
-    );
+    await sendFocusGroupSaleNotice(destination, "99", "123", kind, send);
     const [url, options] = send.mock.calls[0]!;
     expect(url).toBe("https://api.telegram.org/bot11111:staff/sendMessage");
     expect(JSON.parse(String(options?.body))).toMatchObject({
@@ -303,6 +360,47 @@ it.each([
     });
   },
 );
+
+it("uses the manager's promo chat if the staff bot cannot initiate a private conversation", async () => {
+  const send = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json(
+        {
+          ok: false,
+          error_code: 403,
+          description: "Forbidden: bot can't initiate conversation with a user",
+        },
+        { status: 403 },
+      ),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ ok: true, result: { message_id: 7 } }),
+    );
+  await sendFocusGroupSaleNotice(destination, "99", "123", "first", send);
+  expect(send.mock.calls.map(([url]) => url)).toEqual([
+    "https://api.telegram.org/bot11111:staff/sendMessage",
+    "https://api.telegram.org/bot22222:promo/sendMessage",
+  ]);
+});
+
+it("identifies FG accrual and the current LM balance", async () => {
+  const send = vi
+    .fn<typeof fetch>()
+    .mockResolvedValue(Response.json({ ok: true, result: { message_id: 7 } }));
+  await deliverLmEvent(
+    {
+      ...event,
+      kind: "promo_accrued",
+      payload: { focus_group: true, balance: 3000 },
+    },
+    destination,
+    send,
+  );
+  const body = JSON.parse(String(send.mock.calls[0]?.[1]?.body));
+  expect(body.text).toContain("фокус-группе");
+  expect(body.text).toContain("3 000 ₽");
+});
 
 it.each(["22.12.2026 10:00", null])(
   "includes only an outstanding installment in the chat invitation (%s)",

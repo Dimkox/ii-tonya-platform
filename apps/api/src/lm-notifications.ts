@@ -21,6 +21,8 @@ type BotResult = {
   file_size?: number;
   message_id?: number;
 };
+class UnknownTelegramChat extends Error {}
+
 async function callBot(
   send: typeof fetch,
   token: string,
@@ -45,8 +47,18 @@ async function callBot(
   );
   const result = (await response.json()) as {
     ok?: boolean;
+    description?: string;
     result?: BotResult;
   };
+  if (
+    result.ok === false &&
+    ((response.status === 400 &&
+      result.description === "Bad Request: chat not found") ||
+      (response.status === 403 &&
+        result.description ===
+          "Forbidden: bot can't initiate conversation with a user"))
+  )
+    throw new UnknownTelegramChat("lm_telegram_chat_unavailable");
   if (!response.ok || result.ok !== true || !result.result)
     throw new Error("lm_telegram_delivery_failed");
   return result.result;
@@ -286,6 +298,12 @@ export async function deliverLmEvent(
         p.first_payment === true
           ? "🎉 Первый резидент по вашей рекомендации оплатил участие! Вам начислено 1 000 ₽."
           : "Приглашённый вами резидент оплатил тариф. Вам начислено 1 000 ₽.";
+      if (p.focus_group === true && typeof p.balance === "number") {
+        const balance = p.balance
+          .toLocaleString("ru-RU")
+          .replaceAll("\u00a0", " ");
+        text = `Приглашённый вами эксперт оплатил участие в фокус-группе. Вам начислено 1 000 ₽. Текущий баланс: ${balance} ₽.`;
+      }
       if (firstGuestPayment)
         text += d.contractAvailable
           ? " Хотите оформить договор для будущих выплат?"
@@ -380,13 +398,26 @@ export async function sendFocusGroupChatInvite(
 export async function sendFocusGroupPayoutNotice(
   token: string,
   chatId: string,
-  batch: { id: string; manager: string; orders: number; rubles: string },
+  batch: {
+    id: string;
+    manager: string;
+    orders: number;
+    rubles: string;
+    publicName: string | null;
+    contractRef: string | null;
+  },
   send: typeof fetch = globalThis.fetch,
 ) {
   const receipt = await callBot(send, token, "sendMessage", {
     chat_id: chatId,
     protect_content: true,
-    text: `Выплата менеджеру фокус-группы. Telegram ID: ${batch.manager}. Оплаченных заказов: ${batch.orders}. Сумма: ${batch.rubles} ₽. Сверьте реквизиты с подписанным договором.`,
+    text: [
+      `Выплата менеджеру фокус-группы${batch.publicName ? " — " + batch.publicName : ""}. Telegram ID: ${batch.manager}.`,
+      `Оплаченных заказов: ${batch.orders}. Сумма: ${batch.rubles} ₽.`,
+      batch.contractRef
+        ? `Сверьте реквизиты с подписанным договором № ${batch.contractRef}.`
+        : "В системе ещё нет номера подписанного договора. Перед переводом сверьте договор и реквизиты с бухгалтером.",
+    ].join("\n"),
     reply_markup: {
       inline_keyboard: [
         [
@@ -411,18 +442,20 @@ export async function sendFocusGroupInstallmentReminder(
     participant: string;
     days: number;
     deadline: string;
+    graceEnds: string;
   },
   send: typeof fetch = globalThis.fetch,
+  staffGroup?: string,
 ) {
   const staff = reminder.recipient === "staff";
-  const receipt = await callBot(send, token, "sendMessage", {
+  const body = {
     chat_id: chatId,
     protect_content: true,
     text:
       reminder.days === -1
         ? staff
-          ? `🔴 ПРОСРОЧКА FG: участник ${reminder.participant}. Срок второго взноса истёк.`
-          : "❌ Срок истек. Свяжитесь с менеджером."
+          ? `🔴 Просрочен второй взнос участника ${reminder.participant}. По условиям оферты оплату можно принять до ${reminder.graceEnds} по Москве.`
+          : `Срок второго взноса прошёл. По условиям оферты вы ещё можете оплатить 25 000 ₽ до ${reminder.graceEnds} по Москве. Если нужна помощь, свяжитесь с менеджером.`
         : (staff ? `Участник фокус-группы ${reminder.participant}. ` : "") +
           (reminder.days === 1
             ? "Срок второго взноса истекает завтра."
@@ -437,7 +470,23 @@ export async function sendFocusGroupInstallmentReminder(
             ],
           },
         }),
-  });
+  };
+  let receipt: BotResult;
+  try {
+    receipt = await callBot(send, token, "sendMessage", body);
+  } catch (error) {
+    if (
+      !staff ||
+      !staffGroup ||
+      staffGroup === chatId ||
+      !(error instanceof UnknownTelegramChat)
+    )
+      throw error;
+    receipt = await callBot(send, token, "sendMessage", {
+      ...body,
+      chat_id: staffGroup,
+    });
+  }
   if (
     !Number.isSafeInteger(receipt.message_id) ||
     Number(receipt.message_id) <= 0
@@ -464,7 +513,7 @@ export async function sendFocusGroupPaidConfirmation(
 }
 
 export async function sendFocusGroupSaleNotice(
-  token: string,
+  destination: Pick<LmStaffDestinations, "staffToken" | "promoToken">,
   chatId: string,
   participant: string,
   kind: "organic" | "full" | "first" | "second",
@@ -476,11 +525,19 @@ export async function sendFocusGroupSaleNotice(
     first: "внес первый взнос. Ждём второй.",
     second: "завершил оплату в рассрочку. Ваша комиссия: 12 500 ₽.",
   };
-  const receipt = await callBot(send, token, "sendMessage", {
+  const body = {
     chat_id: chatId,
     protect_content: true,
     text: `Участник ${participant} ${messages[kind]}`,
-  });
+  };
+  let receipt: BotResult;
+  try {
+    receipt = await callBot(send, destination.staffToken, "sendMessage", body);
+  } catch (error) {
+    if (kind === "organic" || !(error instanceof UnknownTelegramChat))
+      throw error;
+    receipt = await callBot(send, destination.promoToken, "sendMessage", body);
+  }
   if (
     !Number.isSafeInteger(receipt.message_id) ||
     Number(receipt.message_id) <= 0
