@@ -36,12 +36,14 @@ it.each(["/start REF_0123456789AB", "REF_0123456789AB", "/start summer2026"])(
     const enter = vi
       .fn()
       .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce("SELF_SERVICE");
+      .mockResolvedValueOnce("SELF_SERVICE")
+      .mockResolvedValueOnce("MANAGER");
     expect(await focusGroupInvitation(command, undefined, enter)).toBeNull();
     expect(
       (await focusGroupInvitation(command, undefined, enter))?.text,
     ).toContain("Ранняя посадка");
-    expect(enter.mock.calls).toEqual([[null], [null]]);
+    expect(await focusGroupInvitation(command, undefined, enter)).toBeNull();
+    expect(enter.mock.calls).toEqual([[null], [null], [null]]);
   },
 );
 

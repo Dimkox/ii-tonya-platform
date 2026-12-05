@@ -112,7 +112,11 @@ export async function focusGroupInvitation(
   if (!match && command !== "/start" && !organicReferral && !otherStartCode)
     return null;
   const source = await enter(match?.[1]?.toUpperCase() ?? null);
-  if (!source) return null;
+  if (
+    !source ||
+    ((organicReferral || otherStartCode) && source !== "SELF_SERVICE")
+  )
+    return null;
   const organic = source === "SELF_SERVICE";
   const submitted =
     organic && hasSubmittedInterest ? await hasSubmittedInterest() : false;
