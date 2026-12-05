@@ -527,8 +527,12 @@ export function createLmComposition(
           LmEvent & { id: string; lease: string }
         >(sql`
           with next as (
-            select id from lm_events
+            select e.id from lm_events e
              where ${allowedKinds} and delivered_at is null and (claimed_at is null or claimed_at < now() - interval '3 minutes')
+               and (e.kind <> 'promo_accrued' or exists (
+                 select 1 from lm_commissions_log credit join partners_lm_temp owner on owner.id=credit.partner_id
+                 where credit.transaction_id=e.request_id and owner.tg_user_id=e.tg_user_id and owner.bot_key=${scope.botKey}
+               ))
              order by created_at, id for update skip locked limit 1
           )
           update lm_events e set claimed_at = clock_timestamp() from next where next.id = e.id
@@ -537,10 +541,13 @@ export function createLmComposition(
               select jsonb_build_object('first_payment', not exists (
                 select 1 from lm_commissions_log prior where prior.partner_id=l.partner_id
                   and (prior.date_created,prior.transaction_id)<(l.date_created,l.transaction_id)
-              ), 'status',p.status, 'focus_group', l.focus_group_payment_id is not null,
-              'balance', lm_profile(p.tg_user_id)->'balance')
+              ), 'status',p.status) || case when l.focus_group_payment_id is not null then
+                jsonb_build_object('focus_group', true, 'balance', (
+                  select coalesce(sum(v.amount),0) from lm_commission_positions v
+                  where v.partner_id=p.id and v.payment_status<>'PAID' and v.refunded_at is null
+                )) else '{}'::jsonb end
               from lm_commissions_log l join partners_lm_temp p on p.id=l.partner_id
-              where l.transaction_id=e.request_id and p.tg_user_id=e.tg_user_id
+              where l.transaction_id=e.request_id and p.tg_user_id=e.tg_user_id and p.bot_key=${scope.botKey}
             ), '{}'::jsonb) else e.payload end as payload,
             e.claimed_at::text as lease
         `);
