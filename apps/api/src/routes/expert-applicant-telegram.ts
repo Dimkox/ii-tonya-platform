@@ -80,6 +80,7 @@ export const expertApplicantTelegramRoutes: FastifyPluginAsync<{
       let media: ResidentDocument | undefined;
       let correction: string | undefined;
       let residentMediaDisabled = false;
+      let inaccessibleConsent = false;
       if (
         !body ||
         !Number.isSafeInteger(body.update_id) ||
@@ -93,12 +94,24 @@ export const expertApplicantTelegramRoutes: FastifyPluginAsync<{
         return reply.code(400).send({ error: "invalid_update" });
       if (callback) {
         const origin = message?.from as Record<string, unknown> | undefined;
+        // Telegram's InaccessibleMessage has only chat, message_id and date=0.
+        // It cannot authenticate the original message or authorize any decision.
+        inaccessibleConsent =
+          message?.date === 0 &&
+          identity(message.message_id) !== null &&
+          message.from === undefined &&
+          from?.is_bot === false &&
+          typeof callback.data === "string" &&
+          /^wl:(?:consent|decline):[A-Za-z0-9_-]{43}$/u.test(callback.data);
         if (
           body.message !== undefined ||
           typeof callback.id !== "string" ||
+          callback.id.length === 0 ||
           callback.id.length > 128 ||
-          origin?.is_bot !== true ||
-          identity(origin.id) !== c.botId ||
+          (!inaccessibleConsent &&
+            (message?.date === 0 ||
+              origin?.is_bot !== true ||
+              identity(origin.id) !== c.botId)) ||
           typeof callback.data !== "string" ||
           Buffer.byteLength(callback.data) > 64 ||
           !(
@@ -237,6 +250,15 @@ export const expertApplicantTelegramRoutes: FastifyPluginAsync<{
         }
       };
       try {
+        if (inaccessibleConsent) {
+          await acknowledge();
+          return {
+            method: "sendMessage",
+            chat_id: chatId,
+            text: "Эта кнопка из недоступного сообщения. Чтобы открыть актуальный выбор, отправьте /start.",
+            protect_content: true,
+          };
+        }
         if (
           c.support &&
           !callback &&
