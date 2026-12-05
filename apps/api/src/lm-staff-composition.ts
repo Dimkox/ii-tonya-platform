@@ -360,7 +360,7 @@ export function createLmComposition(
             where intent_id=${notice.id}::uuid`);
           try {
             await sendFocusGroupSaleNotice(
-              { ...validated.destination, promoToken: scope.botToken },
+              { ...validated.destination, promoToken: destination.promoToken },
               chat,
               notice.participant,
               notice.kind,
