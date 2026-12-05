@@ -287,16 +287,9 @@ it.each([
       .mockResolvedValue(
         Response.json({ ok: true, result: { message_id: 7 } }),
       );
-    await sendFocusGroupSaleNotice(
-      destination,
-      "99",
-      "123",
-      kind,
-      send,
-    );
+    await sendFocusGroupSaleNotice(destination, "99", "123", kind, send);
     const [url, options] = send.mock.calls[0]!;
-    const token = kind === "organic" ? "11111:staff" : "22222:promo";
-    expect(url).toBe(`https://api.telegram.org/bot${token}/sendMessage`);
+    expect(url).toBe("https://api.telegram.org/bot11111:staff/sendMessage");
     expect(JSON.parse(String(options?.body))).toMatchObject({
       chat_id: "99",
       text: expect.stringContaining(expected),
@@ -304,6 +297,47 @@ it.each([
     });
   },
 );
+
+it("uses the manager's promo chat if the staff bot cannot initiate a private conversation", async () => {
+  const send = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json(
+        {
+          ok: false,
+          error_code: 403,
+          description: "Forbidden: bot can't initiate conversation with a user",
+        },
+        { status: 403 },
+      ),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ ok: true, result: { message_id: 7 } }),
+    );
+  await sendFocusGroupSaleNotice(destination, "99", "123", "first", send);
+  expect(send.mock.calls.map(([url]) => url)).toEqual([
+    "https://api.telegram.org/bot11111:staff/sendMessage",
+    "https://api.telegram.org/bot22222:promo/sendMessage",
+  ]);
+});
+
+it("identifies FG accrual and the current LM balance", async () => {
+  const send = vi
+    .fn<typeof fetch>()
+    .mockResolvedValue(Response.json({ ok: true, result: { message_id: 7 } }));
+  await deliverLmEvent(
+    {
+      ...event,
+      kind: "promo_accrued",
+      payload: { focus_group: true, balance: 3000 },
+    },
+    destination,
+    send,
+  );
+  const body = JSON.parse(String(send.mock.calls[0]?.[1]?.body));
+  expect(body.text).toContain("фокус-группе");
+  expect(body.text).toContain("3 000 ₽");
+});
 
 it.each(["22.12.2026 10:00", null])(
   "includes only an outstanding installment in the chat invitation (%s)",

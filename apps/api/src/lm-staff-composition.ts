@@ -533,7 +533,8 @@ export function createLmComposition(
               select jsonb_build_object('first_payment', not exists (
                 select 1 from lm_commissions_log prior where prior.partner_id=l.partner_id
                   and (prior.date_created,prior.transaction_id)<(l.date_created,l.transaction_id)
-              ), 'status',p.status)
+              ), 'status',p.status, 'focus_group', l.focus_group_payment_id is not null,
+              'balance', lm_profile(p.tg_user_id)->'balance')
               from lm_commissions_log l join partners_lm_temp p on p.id=l.partner_id
               where l.transaction_id=e.request_id and p.tg_user_id=e.tg_user_id
             ), '{}'::jsonb) else e.payload end as payload,

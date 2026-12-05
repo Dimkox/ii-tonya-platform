@@ -21,6 +21,8 @@ type BotResult = {
   file_size?: number;
   message_id?: number;
 };
+class UnknownTelegramChat extends Error {}
+
 async function callBot(
   send: typeof fetch,
   token: string,
@@ -45,8 +47,18 @@ async function callBot(
   );
   const result = (await response.json()) as {
     ok?: boolean;
+    description?: string;
     result?: BotResult;
   };
+  if (
+    result.ok === false &&
+    ((response.status === 400 &&
+      result.description === "Bad Request: chat not found") ||
+      (response.status === 403 &&
+        result.description ===
+          "Forbidden: bot can't initiate conversation with a user"))
+  )
+    throw new UnknownTelegramChat("lm_telegram_chat_unavailable");
   if (!response.ok || result.ok !== true || !result.result)
     throw new Error("lm_telegram_delivery_failed");
   return result.result;
@@ -286,6 +298,12 @@ export async function deliverLmEvent(
         p.first_payment === true
           ? "🎉 Первый резидент по вашей рекомендации оплатил участие! Вам начислено 1 000 ₽."
           : "Приглашённый вами резидент оплатил тариф. Вам начислено 1 000 ₽.";
+      if (p.focus_group === true && typeof p.balance === "number") {
+        const balance = p.balance
+          .toLocaleString("ru-RU")
+          .replaceAll("\u00a0", " ");
+        text = `Приглашённый вами эксперт оплатил участие в фокус-группе. Вам начислено 1 000 ₽. Текущий баланс: ${balance} ₽.`;
+      }
       if (firstGuestPayment)
         text += d.contractAvailable
           ? " Хотите оформить договор для будущих выплат?"
@@ -476,13 +494,19 @@ export async function sendFocusGroupSaleNotice(
     first: "внес первый взнос. Ждём второй.",
     second: "завершил оплату в рассрочку. Ваша комиссия: 12 500 ₽.",
   };
-  const token =
-    kind === "organic" ? destination.staffToken : destination.promoToken;
-  const receipt = await callBot(send, token, "sendMessage", {
+  const body = {
     chat_id: chatId,
     protect_content: true,
     text: `Участник ${participant} ${messages[kind]}`,
-  });
+  };
+  let receipt: BotResult;
+  try {
+    receipt = await callBot(send, destination.staffToken, "sendMessage", body);
+  } catch (error) {
+    if (kind === "organic" || !(error instanceof UnknownTelegramChat))
+      throw error;
+    receipt = await callBot(send, destination.promoToken, "sendMessage", body);
+  }
   if (
     !Number.isSafeInteger(receipt.message_id) ||
     Number(receipt.message_id) <= 0
