@@ -446,6 +446,8 @@ export function createLmComposition(
                 ? (reminder.manager_chat_id ?? validated.destination.chatId)
                 : reminder.participant,
               reminder,
+              globalThis.fetch,
+              validated.destination.chatId,
             );
           } catch {
             return;

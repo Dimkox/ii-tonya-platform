@@ -22,6 +22,37 @@ const event = {
   request_id: "request",
   payload: { file_id: "opaque", media_type: "document", full_name: "Тест" },
 };
+it("keeps a staff copy of the reminder when the manager has never opened the staff bot", async () => {
+  const send = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json(
+        { ok: false, description: "Bad Request: chat not found" },
+        { status: 400 },
+      ),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ ok: true, result: { message_id: 7 } }),
+    );
+  await sendFocusGroupInstallmentReminder(
+    destination.staffToken,
+    "99",
+    {
+      recipient: "staff",
+      participant: "123",
+      days: 7,
+      deadline: "22.12.2026 10:00",
+      graceEnds: "25.12.2026 10:00",
+    },
+    send,
+    destination.chatId,
+  );
+  expect(
+    send.mock.calls.map(
+      ([, options]) => JSON.parse(String(options?.body)).chat_id,
+    ),
+  ).toEqual(["99", destination.chatId]);
+});
 it("explains the remaining three-day payment window on an overdue installment", async () => {
   const send = vi
     .fn<typeof fetch>()

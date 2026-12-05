@@ -432,9 +432,10 @@ export async function sendFocusGroupInstallmentReminder(
     graceEnds: string;
   },
   send: typeof fetch = globalThis.fetch,
+  staffGroup?: string,
 ) {
   const staff = reminder.recipient === "staff";
-  const receipt = await callBot(send, token, "sendMessage", {
+  const body = {
     chat_id: chatId,
     protect_content: true,
     text:
@@ -456,7 +457,23 @@ export async function sendFocusGroupInstallmentReminder(
             ],
           },
         }),
-  });
+  };
+  let receipt: BotResult;
+  try {
+    receipt = await callBot(send, token, "sendMessage", body);
+  } catch (error) {
+    if (
+      !staff ||
+      !staffGroup ||
+      staffGroup === chatId ||
+      !(error instanceof UnknownTelegramChat)
+    )
+      throw error;
+    receipt = await callBot(send, token, "sendMessage", {
+      ...body,
+      chat_id: staffGroup,
+    });
+  }
   if (
     !Number.isSafeInteger(receipt.message_id) ||
     Number(receipt.message_id) <= 0
