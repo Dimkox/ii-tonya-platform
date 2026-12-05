@@ -210,6 +210,86 @@ it("acknowledges a consent callback and returns the next message", async () => {
   expect(acknowledgeCallback).toHaveBeenCalledTimes(1);
   await app.close();
 });
+it("answers inaccessible private consent buttons without processing a decision or calling another handler", async () => {
+  const acknowledgeCallback = vi.fn(async () => undefined);
+  const handle = vi.fn(async (): Promise<ExpertApplicantReply> => ({
+    status: "unhandled",
+  }));
+  const other = vi.fn(async () => null);
+  const app = Fastify({ logger: false });
+  await app.register(expertApplicantTelegramRoutes, {
+    enabled: true,
+    capability: {
+      botId: "123",
+      botKey: "promo-key",
+      webhookSecret: SYNTHETIC_FIXTURE_VALUE_1,
+      service: { handle },
+      acknowledgeCallback,
+      leadManager: other,
+      focusGroup: other,
+    },
+  });
+  const chat = { id: 456, type: "private" };
+  const message = { message_id: 7, chat, date: 0 };
+  const post = (data: string, original: object = message) =>
+    app.inject({
+      method: "POST",
+      url: "/v1/webhooks/telegram/expert-promo/promo-key",
+      headers: { "x-telegram-bot-api-secret-token": SYNTHETIC_FIXTURE_VALUE_1 },
+      payload: {
+        update_id: 27,
+        callback_query: {
+          id: "inaccessible-query",
+          from: { id: 456, is_bot: false },
+          message: original,
+          data,
+        },
+      },
+    });
+  const token = "x".repeat(43);
+  try {
+    for (const decision of ["consent", "decline"]) {
+      const response = await post(`wl:${decision}:${token}`);
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({
+        method: "sendMessage",
+        chat_id: "456",
+        text: expect.stringContaining("/start"),
+        protect_content: true,
+      });
+    }
+    expect(acknowledgeCallback).toHaveBeenCalledTimes(2);
+    expect(acknowledgeCallback).toHaveBeenCalledWith({
+      callbackQueryId: "inaccessible-query",
+    });
+    for (const candidate of [
+      await post("wl:first"),
+      await post("lm:agree"),
+      await post("wl:consent:short"),
+      await post(`wl:consent:${token}`, { ...message, date: 12 }),
+      await post(`wl:consent:${token}`, { ...message, message_id: 0 }),
+      await post(`wl:consent:${token}`, {
+        ...message,
+        from: { id: 789, is_bot: true },
+      }),
+      await post(`wl:consent:${token}`, {
+        ...message,
+        chat: { ...chat, id: 789 },
+      }),
+      await post(`wl:consent:${token}`, {
+        ...message,
+        chat: { ...chat, type: "group" },
+      }),
+    ])
+      expect(candidate.statusCode).toBe(400);
+    expect(acknowledgeCallback).toHaveBeenCalledTimes(2);
+    expect(handle).not.toHaveBeenCalled();
+    expect(other).not.toHaveBeenCalled();
+  } finally {
+    await app.close();
+  }
+});
+
 it("still returns the next message when callback acknowledgement fails", async () => {
   const app = Fastify({ logger: false });
   await app.register(expertApplicantTelegramRoutes, {
