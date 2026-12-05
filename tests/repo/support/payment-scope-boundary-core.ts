@@ -2956,6 +2956,7 @@ const approvedDatabaseRelations = new Set([
   "focus_group_payout_items",
   "focus_group_payout_runs",
   "focus_group_pending_installments",
+  "focus_group_manager_contracts",
   "focus_group_quota_assignments",
   "focus_group_quota_categories",
   "focus_group_quota_legacy",
