@@ -464,7 +464,7 @@ export async function sendFocusGroupPaidConfirmation(
 }
 
 export async function sendFocusGroupSaleNotice(
-  token: string,
+  destination: Pick<LmStaffDestinations, "staffToken" | "promoToken">,
   chatId: string,
   participant: string,
   kind: "organic" | "full" | "first" | "second",
@@ -476,6 +476,8 @@ export async function sendFocusGroupSaleNotice(
     first: "внес первый взнос. Ждём второй.",
     second: "завершил оплату в рассрочку. Ваша комиссия: 12 500 ₽.",
   };
+  const token =
+    kind === "organic" ? destination.staffToken : destination.promoToken;
   const receipt = await callBot(send, token, "sendMessage", {
     chat_id: chatId,
     protect_content: true,

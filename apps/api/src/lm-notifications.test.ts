@@ -280,7 +280,7 @@ it.each([
   ["first", "первый взнос"],
   ["second", "12 500 ₽"],
 ] as const)(
-  "sends the %s sale notice through the staff bot",
+  "routes the %s sale notice through the recipient's bot",
   async (kind, expected) => {
     const send = vi
       .fn<typeof fetch>()
@@ -288,14 +288,15 @@ it.each([
         Response.json({ ok: true, result: { message_id: 7 } }),
       );
     await sendFocusGroupSaleNotice(
-      destination.staffToken,
+      destination,
       "99",
       "123",
       kind,
       send,
     );
     const [url, options] = send.mock.calls[0]!;
-    expect(url).toBe("https://api.telegram.org/bot11111:staff/sendMessage");
+    const token = kind === "organic" ? "11111:staff" : "22222:promo";
+    expect(url).toBe(`https://api.telegram.org/bot${token}/sendMessage`);
     expect(JSON.parse(String(options?.body))).toMatchObject({
       chat_id: "99",
       text: expect.stringContaining(expected),
