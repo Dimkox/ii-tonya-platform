@@ -294,7 +294,14 @@ it("sends the payout total and batch-specific actions to the staff group", async
   await sendFocusGroupPayoutNotice(
     destination.staffToken,
     destination.chatId,
-    { id: "batch", manager: "99", orders: 5, rubles: "60000" },
+    {
+      id: "batch",
+      manager: "99",
+      orders: 5,
+      rubles: "60000",
+      publicName: "Анна",
+      contractRef: "MP-25",
+    },
     send,
   );
   const [url, opts] = send.mock.calls[0]!;
@@ -302,6 +309,8 @@ it("sends the payout total and batch-specific actions to the staff group", async
   const body = JSON.parse(String(opts?.body));
   expect(body.chat_id).toBe(destination.chatId);
   expect(body.text).toContain("60000 ₽");
+  expect(body.text).toContain("Анна");
+  expect(body.text).toContain("MP-25");
   expect(
     body.reply_markup.inline_keyboard[0].map(
       (b: { callback_data: string }) => b.callback_data,

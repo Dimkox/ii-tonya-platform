@@ -398,13 +398,26 @@ export async function sendFocusGroupChatInvite(
 export async function sendFocusGroupPayoutNotice(
   token: string,
   chatId: string,
-  batch: { id: string; manager: string; orders: number; rubles: string },
+  batch: {
+    id: string;
+    manager: string;
+    orders: number;
+    rubles: string;
+    publicName: string | null;
+    contractRef: string | null;
+  },
   send: typeof fetch = globalThis.fetch,
 ) {
   const receipt = await callBot(send, token, "sendMessage", {
     chat_id: chatId,
     protect_content: true,
-    text: `Выплата менеджеру фокус-группы. Telegram ID: ${batch.manager}. Оплаченных заказов: ${batch.orders}. Сумма: ${batch.rubles} ₽. Сверьте реквизиты с подписанным договором.`,
+    text: [
+      `Выплата менеджеру фокус-группы${batch.publicName ? " — " + batch.publicName : ""}. Telegram ID: ${batch.manager}.`,
+      `Оплаченных заказов: ${batch.orders}. Сумма: ${batch.rubles} ₽.`,
+      batch.contractRef
+        ? `Сверьте реквизиты с подписанным договором № ${batch.contractRef}.`
+        : "В системе ещё нет номера подписанного договора. Перед переводом сверьте договор и реквизиты с бухгалтером.",
+    ].join("\n"),
     reply_markup: {
       inline_keyboard: [
         [

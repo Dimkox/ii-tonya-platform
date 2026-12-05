@@ -383,11 +383,15 @@ export function createLmComposition(
             id: string;
             manager: string;
             paid: boolean;
+            publicName: string | null;
+            contractRef: string | null;
             orders: number;
             rubles: string;
           }>(sql`
-            select b.id, b.state='PAID_TO_MANAGER' as paid, m.telegram_user_id::text as manager, totals.orders, totals.rubles
+            select b.id, b.state='PAID_TO_MANAGER' as paid, m.telegram_user_id::text as manager, totals.orders, totals.rubles,
+              case when mc.public_name_approved then mc.public_name end as "publicName", mc.contract_ref as "contractRef"
             from focus_group_payout_batches b join focus_group_sales_managers m on m.id=b.sales_manager_id
+            left join focus_group_manager_contracts mc on mc.manager_id=m.id
             cross join lateral (select count(*)::integer as orders, (sum(i.commission_minor)/100)::bigint::text as rubles
               from focus_group_payout_items i where i.batch_id=b.id) totals
             where m.bot_key=${scope.botKey} and (
