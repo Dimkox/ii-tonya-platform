@@ -290,6 +290,7 @@ const HAND_SQL_FUNCTIONS = [
   "fg_prepare_manager_payout",
   "fg_queue_installment_reminders",
   "fg_queue_sale_notice",
+  "fg_queue_second_receipt",
   "fg_quota_cancel_observed",
   "fg_quota_refund_observed",
   "fg_record_provider_capture",
@@ -615,6 +616,7 @@ const HAND_SQL_TRIGGERS = [
   "fg_quota_refund_observed",
   "fg_reset_quota_on_cancel",
   "fg_sale_notice_on_capture",
+  "fg_second_receipt_on_capture",
   "human_escalations_append_only",
   "human_escalations_transition_integrity",
   "lm_deferred_settlement_processed",
@@ -817,7 +819,7 @@ describe("migration history integrity", () => {
         .filter((entry) => existsSync(snapshotPath(entry.idx)))
         .map((entry) => entry.idx),
     );
-    expect(newest).toBe(101);
+    expect(newest).toBe(102);
     expect(newest).toBeLessThanOrEqual(
       Math.max(...journal.entries.map((entry) => entry.idx)),
     );
@@ -956,8 +958,8 @@ describe("migration history integrity", () => {
       { tables: declared.size, onlyDeclared, onlyMigrated },
       "every pgTable must be created by a migration and every migrated table must be declared",
     ).toEqual({ tables: migrated.size, onlyDeclared: [], onlyMigrated: [] });
-    // Migration 0101 adds three focus-group quota relations.
-    expect(declared.size).toBe(310);
+    // Migration 0102 adds private contracts for registered sales managers.
+    expect(declared.size).toBe(311);
   });
 });
 
@@ -1237,4 +1239,32 @@ it("binds the focus-group quota catalogue to the benefits snapshot and the repla
     snapshot.tables["public.focus_group_quota_categories"].compositePrimaryKeys
       .focus_group_quota_categories_pkey.columns,
   ).toEqual(["bot_key", "category"]);
+});
+
+it("binds the private manager contracts and installment receipt schema to the full migration history", () => {
+  const load = (path: string) =>
+    JSON.parse(readFileSync(`${MIGRATIONS}/${path}`, "utf8"));
+  const sha = (path: string) =>
+    createHash("sha256")
+      .update(readFileSync(`${MIGRATIONS}/${path}`))
+      .digest("hex");
+  const current = load("state/0102_manifest.json");
+  const old = load("state/0101_manifest.json");
+  const tag = "0102_focus_group_manager_contracts_and_receipts";
+  expect(current.migrations).toEqual([
+    ...old.migrations,
+    { idx: 102, tag, sha256: sha(tag + ".sql") },
+  ]);
+  expect(current.snapshotSha256).toBe(sha("meta/0102_snapshot.json"));
+  expect(current.sqlObjectsSha256).toBe(sha("state/0102_sql_objects.json"));
+  const snapshot = load("meta/0102_snapshot.json");
+  expect(snapshot.prevId).toBe(load("meta/0101_snapshot.json").id);
+  expect(
+    snapshot.tables["public.focus_group_manager_contracts"].columns.manager_id
+      .primaryKey,
+  ).toBe(true);
+  expect(
+    snapshot.tables["public.focus_group_payment_intents"].indexes
+      .fg_second_receipt_due.where,
+  ).toContain("'pending'");
 });

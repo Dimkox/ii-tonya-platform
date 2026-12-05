@@ -188,7 +188,7 @@ describe("MVP schema", () => {
       where table_schema = 'public' order by table_name
     `);
     const names = rows.rows.map((row) => row.table_name);
-    // Exact public table and view inventory through migration 0101.
+    // Exact public table and view inventory through migration 0102.
     expect(names).toEqual([
       "admin_approvals",
       "admin_case_actions",
@@ -380,6 +380,7 @@ describe("MVP schema", () => {
       "focus_group_chat_invites",
       "focus_group_consultations",
       "focus_group_installment_reminders",
+      "focus_group_manager_contracts",
       "focus_group_members",
       "focus_group_onboarding_requests",
       "focus_group_organic_offers",

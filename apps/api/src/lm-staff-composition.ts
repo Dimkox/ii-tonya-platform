@@ -3,6 +3,7 @@ import {
   listFocusGroupConsultations,
 } from "./focus-group-contacts.js";
 import { createPromoSupport } from "./promo-support.js";
+import { drainFocusGroupInstallmentReceipt } from "./focus-group-installment-receipt.js";
 import { createPromoSupportStore } from "./promo-support-store.js";
 import { createLmCards } from "./lm-cards.js";
 import { sql } from "drizzle-orm";
@@ -244,6 +245,12 @@ export function createLmComposition(
       : {}),
     ...(cards ? { cards } : {}),
     async drain() {
+      if (scope.focusGroupEnabled)
+        await drainFocusGroupInstallmentReceipt(
+          db,
+          scope,
+          destination.promoToken,
+        );
       if (validated && scope.focusGroupEnabled) {
         if (validated.staff.managerIds.size === 1) {
           const [manager] = validated.staff.managerIds;
