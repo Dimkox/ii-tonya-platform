@@ -429,6 +429,7 @@ export async function sendFocusGroupInstallmentReminder(
     participant: string;
     days: number;
     deadline: string;
+    graceEnds: string;
   },
   send: typeof fetch = globalThis.fetch,
 ) {
@@ -439,8 +440,8 @@ export async function sendFocusGroupInstallmentReminder(
     text:
       reminder.days === -1
         ? staff
-          ? `🔴 ПРОСРОЧКА FG: участник ${reminder.participant}. Срок второго взноса истёк.`
-          : "❌ Срок истек. Свяжитесь с менеджером."
+          ? `🔴 Просрочен второй взнос участника ${reminder.participant}. По условиям оферты оплату можно принять до ${reminder.graceEnds} по Москве.`
+          : `Срок второго взноса прошёл. По условиям оферты вы ещё можете оплатить 25 000 ₽ до ${reminder.graceEnds} по Москве. Если нужна помощь, свяжитесь с менеджером.`
         : (staff ? `Участник фокус-группы ${reminder.participant}. ` : "") +
           (reminder.days === 1
             ? "Срок второго взноса истекает завтра."

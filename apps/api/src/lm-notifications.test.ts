@@ -5,6 +5,7 @@ import {
   sendFocusGroupOnboardingInvite,
   sendFocusGroupPayoutNotice,
   sendFocusGroupPaidConfirmation,
+  sendFocusGroupInstallmentReminder,
   sendFocusGroupSaleNotice,
   sendFocusGroupEnrollmentReminder,
 } from "./lm-notifications.js";
@@ -21,6 +22,28 @@ const event = {
   request_id: "request",
   payload: { file_id: "opaque", media_type: "document", full_name: "Тест" },
 };
+it("explains the remaining three-day payment window on an overdue installment", async () => {
+  const send = vi
+    .fn<typeof fetch>()
+    .mockResolvedValue(Response.json({ ok: true, result: { message_id: 7 } }));
+  await sendFocusGroupInstallmentReminder(
+    destination.promoToken,
+    "99",
+    {
+      recipient: "participant",
+      participant: "99",
+      days: -1,
+      deadline: "22.12.2026 10:00",
+      graceEnds: "25.12.2026 10:00",
+    },
+    send,
+  );
+  const body = JSON.parse(String(send.mock.calls[0]?.[1]?.body));
+  expect(body.text).toContain("25.12.2026 10:00");
+  expect(body.reply_markup.inline_keyboard[0][0].callback_data).toBe(
+    "fg:pay:second",
+  );
+});
 it("relays a promo-bot scan to the staff group without exposing the promo download URL or foreign file_id", async () => {
   const calls: Array<{ url: string; options?: RequestInit }> = [];
   const send = vi.fn(

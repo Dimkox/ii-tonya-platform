@@ -422,12 +422,14 @@ export function createLmComposition(
             participant: string;
             days: number;
             deadline: string;
+            graceEnds: string;
           }>(sql`
             select r.member_id,r.recipient,p.manager_chat_id::text,p.telegram_user_id::text as participant,r.days_before as days,
-              to_char(p.deadline at time zone 'Europe/Moscow','DD.MM.YYYY HH24:MI') as deadline
+              to_char(p.deadline at time zone 'Europe/Moscow','DD.MM.YYYY HH24:MI') as deadline,
+              to_char((p.deadline + interval '72 hours') at time zone 'Europe/Moscow','DD.MM.YYYY HH24:MI') as "graceEnds"
             from focus_group_installment_reminders r join focus_group_pending_installments p using(member_id)
             where p.bot_key=${scope.botKey} and r.delivered_at is null
-              and fg_reminder_stage(p.deadline,now())=r.days_before
+              and fg_reminder_stage(p.deadline,now())=r.days_before and now() <= p.deadline + interval '72 hours'
               and (r.last_attempt_at is null or r.last_attempt_at<now()-interval '3 minutes')
             order by p.deadline,r.member_id,r.recipient limit 1 for update of r skip locked`);
           const reminder = pending.rows[0];
