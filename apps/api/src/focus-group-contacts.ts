@@ -62,7 +62,7 @@ export async function enterFocusGroupOffer(
       await lockPrivateSubject(tx, scope, chat);
       const eligible = await organicIdentity(tx, scope, chat);
       const row = await tx.execute<{ source: string | null }>(
-        sql`select fg_enter_offer(${scope.botKey},${chat}::bigint,${code}::text) as source`,
+        sql`select fg_enter_offer_by_code(${scope.botKey},${chat}::bigint,${code}::text) as source`,
       );
       const source = row.rows[0]?.source ?? null;
       if (source === "SELF_SERVICE" && !eligible) throw denied;

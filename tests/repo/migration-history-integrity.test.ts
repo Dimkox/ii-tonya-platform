@@ -279,6 +279,7 @@ const HAND_SQL_FUNCTIONS = [
   "fg_decide_payout",
   "fg_decline_offer",
   "fg_enter_offer",
+  "fg_enter_offer_by_code",
   "fg_first_enrollment_deadline",
   "fg_has_bonus_term",
   "fg_has_interview_access",
@@ -296,6 +297,7 @@ const HAND_SQL_FUNCTIONS = [
   "fg_record_provider_capture",
   "fg_record_provider_refund",
   "fg_register_sales_manager",
+  "fg_register_sales_manager_short",
   "fg_release_refunded_quota",
   "fg_reminder_stage",
   "fg_request_onboarding",
@@ -819,7 +821,7 @@ describe("migration history integrity", () => {
         .filter((entry) => existsSync(snapshotPath(entry.idx)))
         .map((entry) => entry.idx),
     );
-    expect(newest).toBe(102);
+    expect(newest).toBe(103);
     expect(newest).toBeLessThanOrEqual(
       Math.max(...journal.entries.map((entry) => entry.idx)),
     );
