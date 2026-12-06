@@ -150,7 +150,7 @@ export function createExpertApplicantComposition(
                 input.callbackData,
                 async () => {
                   const rows = await db.execute<{ code: string | null }>(
-                    sql`select fg_register_sales_manager_short(${scope.botKey}, ${input.telegramUserId}::bigint) as code`,
+                    sql`select fg_register_sales_manager(${scope.botKey}, ${input.telegramUserId}::bigint) as code`,
                   );
                   return rows.rows[0]!.code;
                 },
