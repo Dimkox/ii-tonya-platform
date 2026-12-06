@@ -15,7 +15,7 @@ syncInjectedDepsAfterScripts:
   - build
 
 overrides:
-  "cross-spawn@>=7.0.0 <7.1.0": 7.1.0
+  "cross-spawn@>=7.0.0 <7.1.1": 7.1.1
   fast-uri@>=3.0.0 <3.1.9: 3.1.9
   fast-uri@>=4.0.0 <4.2.3: 4.2.3
   "@grpc/grpc-js@>=1.14.0 <1.14.5": 1.14.5
@@ -29,7 +29,7 @@ overrides:
   "undici@>=5.0.0 <6.0.0": 6.29.1
   "uuid@>=10.0.0 <11.0.0": 11.1.1
   "glob@<14.0.6": 14.0.6
-  "minimatch@<11.0.9": 11.0.9
+  "minimatch@<11.0.10": 11.0.10
 
 minimumReleaseAgeExclude:
   - "@aws-sdk/checksums@3.1001.6"
