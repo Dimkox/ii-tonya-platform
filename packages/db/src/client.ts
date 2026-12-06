@@ -42,13 +42,24 @@ export async function migrateDb(
     const applied = await db.execute<{ hash: string; created_at: string }>(sql`
       select hash, created_at::text from drizzle.__drizzle_migrations order by id
     `);
+    const next = applied.rows[103];
+    const hasReviewedShortCodes =
+      presence.rows[0]?.existing &&
+      expected.length === 103 &&
+      applied.rows.length === 104 &&
+      next?.hash ===
+        "6c4c107f131e8b87647ad62563aadf2a3d68f3063b0124971b462983e9c7864a" &&
+      next.created_at === "1793152800034";
+    const prefix = hasReviewedShortCodes
+      ? applied.rows.slice(0, -1)
+      : applied.rows;
     // Both branches used indexes 0039–0041 for different SQL. Timestamp-only
     // Drizzle replay would skip required migrations on the old main lineage.
     // Require an exact prefix of the deployed RC history before touching SQL;
     // an operator must reconcile any other history separately.
     if (
       (presence.rows[0]?.existing && applied.rows.length === 0) ||
-      applied.rows.some((row, index) => {
+      prefix.some((row, index) => {
         const migration = expected[index];
         return (
           !migration ||
@@ -58,6 +69,8 @@ export async function migrateDb(
       })
     )
       throw new Error("migration_history_reconciliation_required");
+    // An application rollback keeps the reviewed short codes and attribution in place.
+    if (hasReviewedShortCodes) return;
   }
   await migrate(db, { migrationsFolder });
 }
