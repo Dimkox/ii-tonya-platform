@@ -157,11 +157,13 @@ export const EXPERT_RESIDENCY_ALLOWED_MIGRATION_PATHS = new Set([
   "packages/db/migrations/meta/0100_snapshot.json",
   "packages/db/migrations/meta/0099_snapshot.json",
   "packages/db/migrations/meta/0098_snapshot.json",
+  "packages/db/migrations/state/0103_manifest.json",
   "packages/db/migrations/state/0102_manifest.json",
   "packages/db/migrations/state/0101_manifest.json",
   "packages/db/migrations/state/0100_manifest.json",
   "packages/db/migrations/state/0099_manifest.json",
   "packages/db/migrations/state/0098_manifest.json",
+  "packages/db/migrations/state/0103_sql_objects.json",
   "packages/db/migrations/state/0102_sql_objects.json",
   "packages/db/migrations/state/0101_sql_objects.json",
   "packages/db/migrations/state/0100_sql_objects.json",
@@ -1655,6 +1657,10 @@ const approvedMigrationHashes = new Map([
     "fd9319af40ec9073a809c929471fe8ea0153daea37a5f532e39f57721d84f479",
   ],
   [
+    "packages/db/migrations/state/0103_manifest.json",
+    "68e05bc51639975099ccab49d816803cad9f940b479fffe62f3fff452dfd4d6e",
+  ],
+  [
     "packages/db/migrations/state/0102_manifest.json",
     "9a2716ba58105e0ec8d202f0b36d47e5425c198134418e989432ae14e4694ce2",
   ],
@@ -1673,6 +1679,10 @@ const approvedMigrationHashes = new Map([
   [
     "packages/db/migrations/state/0098_manifest.json",
     "9dcb27796af0fb6460a72fd511a7e906caa656141b61d1336b992621f176f903",
+  ],
+  [
+    "packages/db/migrations/state/0103_sql_objects.json",
+    "66660a9fbfce5f9e527ba8ddcbbae54e1e408b14c8d771eb49abb81baf1379e4",
   ],
   [
     "packages/db/migrations/state/0102_sql_objects.json",
@@ -4189,6 +4199,7 @@ export function isApprovedLargeScopeArtifact(
     ["packages/db/migrations/meta/0100_snapshot.json", 1293829],
     ["packages/db/migrations/meta/0099_snapshot.json", 1292963],
     ["packages/db/migrations/meta/0098_snapshot.json", 1286997],
+    ["packages/db/migrations/state/0103_sql_objects.json", 2086877],
     ["packages/db/migrations/state/0102_sql_objects.json", 2082046],
     ["packages/db/migrations/state/0101_sql_objects.json", 2075593],
     ["packages/db/migrations/state/0100_sql_objects.json", 2054654],

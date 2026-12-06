@@ -170,6 +170,8 @@ describe("expert residency referral scope boundary", () => {
       "packages/db/migrations/state/0101_sql_objects.json",
       "packages/db/migrations/state/0102_manifest.json",
       "packages/db/migrations/state/0102_sql_objects.json",
+      "packages/db/migrations/state/0103_manifest.json",
+      "packages/db/migrations/state/0103_sql_objects.json",
     ]);
     expect([...EXPERT_RESIDENCY_ALLOWED_RELATIONS].sort()).toEqual([
       "booking_handoff_revocation_receipts",
