@@ -126,3 +126,16 @@ it("acknowledges declining only after the waitlist transition succeeds", async (
   expect(result?.text).toContain("останетесь в списке ожидания");
   expect(result?.buttons).toEqual([]);
 });
+it.each(["MG_FG_0001", "/start MG_FG_9999"])("recognizes %s", async (text) => {
+  const enter = vi.fn(async () => "MANAGER");
+  expect(await focusGroupInvitation(text, undefined, enter)).not.toBeNull();
+  expect(enter).toHaveBeenCalledWith(text.replace("/start ", ""));
+});
+it.each(["/start MG_FG_10000", "MG_FG_A123"])(
+  "rejects malformed %s",
+  async (text) => {
+    const enter = vi.fn();
+    expect(await focusGroupInvitation(text, undefined, enter)).toBeNull();
+    expect(enter).not.toHaveBeenCalled();
+  },
+);

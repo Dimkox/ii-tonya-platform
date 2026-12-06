@@ -27,6 +27,9 @@ export const focusGroupSalesManagers = pgTable(
     botKey: text("bot_key").notNull(),
 
     telegramUserId: bigint("telegram_user_id", { mode: "bigint" }).notNull(),
+    shortNumber: integer("short_number")
+      .generatedAlwaysAsIdentity({ minValue: 0, startWith: 0, maxValue: 9999 })
+      .notNull(),
     promoCode: text("promo_code")
       .default(
         sql`'MP_FG_' || upper(replace(gen_random_uuid()::text, '-', ''))`,
@@ -42,6 +45,7 @@ export const focusGroupSalesManagers = pgTable(
       table.botKey,
       table.telegramUserId,
     ),
+    unique("focus_group_sales_managers_short_number_key").on(table.shortNumber),
     unique("focus_group_sales_managers_promo_code_key").on(table.promoCode),
     check(
       "focus_group_sales_managers_bot_key_check",
