@@ -1332,7 +1332,7 @@ const approvedAutomationArtifactHashes = new Map([
     // truncated, and wrapped the release gate body in step() so the artifact build is
     // recorded with an exit code and a duration. Registered in the same change as the runner.
     "scripts/run-claw-ci.sh",
-    "845d8233d33aa89484dc6424c2a9097ae06df5933071e68bb6c0760b5f86ef98",
+    "3cd35f24b004ab24737322eb7a93c6751bb12f98526e4c60ca2001e705782a86",
   ],
   [
     "scripts/build-native-release.sh",
