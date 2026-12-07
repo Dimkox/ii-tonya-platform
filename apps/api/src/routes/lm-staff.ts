@@ -242,7 +242,7 @@ export const lmStaffRoutes: FastifyPluginAsync<{
           );
         }
         const quota = message.text.match(
-          /^\/fg_quota(?:@ii_tonya_staff_bot)? (1[0-5]) ([\p{L}\p{N}][\p{L}\p{N} -]{0,63})$/u,
+          /^\/fg_quota(?:@ii_tonya_staff_bot)? (1[0-9]|20) ([\p{L}\p{N}][\p{L}\p{N} -]{0,63})$/u,
         );
         if (quota && c.setFocusQuota)
           return say(
@@ -274,7 +274,7 @@ export const lmStaffRoutes: FastifyPluginAsync<{
           c.setFocusQuota
         )
           return say(
-            "Настроить места: /fg_quota 15 Название категории\nНазначить участнику: /fg_category Telegram_ID Название категории",
+            "Настроить места: /fg_quota 20 Название категории\nНазначить участнику: /fg_category Telegram_ID Название категории",
           );
       }
       if (!cb && c.decideFocusGroupPayout && typeof message.text === "string") {
