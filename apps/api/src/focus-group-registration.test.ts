@@ -33,6 +33,23 @@ it("returns the persisted manager code only after consent", async () => {
   expect(consent).toHaveBeenCalledOnce();
 });
 
+it.each(["MG_FG_0123", "MP_FG_7842"])(
+  "offers a personal checkout entry link for %s",
+  async (code) => {
+    const result = await salesManagerRegistration(
+      "",
+      "fg:mp:accept",
+      async () => code,
+    );
+    expect(result?.buttons.flat()).toContainEqual({
+      text: "Скопировать ссылку для клиента",
+      copy_text: {
+        text: "https://t.me/ii_tonya_expert_promo_bot?start=" + code,
+      },
+    });
+  },
+);
+
 it("shows earned commission without registering a new manager", async () => {
   const register = vi.fn();
   const results = vi.fn(async () => ({ orders: 2, rubles: "24500" }));
