@@ -145,7 +145,7 @@ function setStep(
   d.draft = draft;
   d.attempts = 0;
 }
-const partnerBotLink = (code: string) =>
+export const partnerBotLink = (code: string) =>
   "https://t.me/ii_tonya_expert_promo_bot?start=" + code;
 function menu(p: LmProfile): LmResult {
   const buttons: Buttons = [
