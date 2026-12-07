@@ -277,7 +277,18 @@ it("Chrome renders actual account login/logout through ordinary composition and 
         .update([...params].map(([k, v]) => `${k}=${v}`).join("\n"))
         .digest("hex"),
     );
+    // Keep the fixture's load event pending until the browser has checked the
+    // final PostgreSQL-backed session. Chrome --dump-dom waits for this event.
+    const finished = Promise.withResolvers<void>();
     server.middlewares.use((req, res, next) => {
+      if (req.url === "/test/session-finished") {
+        if (req.method === "POST") finished.resolve();
+        void finished.promise.then(() => {
+          res.writeHead(204);
+          res.end();
+        });
+        return;
+      }
       if (req.url?.startsWith("/v1/")) {
         const chunks: Buffer[] = [];
         req.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
@@ -311,14 +322,22 @@ it("Chrome renders actual account login/logout through ordinary composition and 
       }
       if (req.url !== "/test/expert-session") return next();
       res.setHeader("content-type", "text/html; charset=utf-8");
-      res.end(`<html><meta charset="utf-8"><body><div id="app"></div><script>window.Telegram={WebApp:{initData:${JSON.stringify(params.toString())}}};</script><script type="module">
-    const wait=async(predicate)=>{for(let i=0;i<200;i++){if(predicate())return;await new Promise(r=>setTimeout(r,25));}throw Error('render_timeout');};
+      res.end(`<html><meta charset="utf-8"><body><img hidden src="/test/session-finished" alt=""><div id="app"></div><script>window.Telegram={WebApp:{initData:${JSON.stringify(params.toString())}}};</script><script type="module">
+    const wait = (predicate) => new Promise((resolve, reject) => {
+      if (predicate()) return resolve();
+      const observer = new MutationObserver(() => {
+        if (predicate()) { observer.disconnect(); clearTimeout(timer); resolve(); }
+      });
+      const timer = setTimeout(() => { observer.disconnect(); reject(Error('render_timeout')); }, 15000);
+      observer.observe(document.querySelector('#app'), {subtree:true, childList:true, characterData:true, attributes:true});
+    });
     try{const {renderExpertAccountPage,bindExpertAccountActions}=await import('/src/expert-account-view.ts');const root=document.querySelector('#app');root.innerHTML=renderExpertAccountPage();bindExpertAccountActions(root);await wait(()=>document.querySelector('[data-expert-login]')?.disabled===false);document.querySelector('[data-expert-login]').click();await wait(()=>document.querySelector('[data-expert-status]')?.textContent.includes('Вход выполнен'));
     const current=await (await fetch('/v1/expert/browser/session')).json();if(current.userId!==${JSON.stringify(owner.userId)}||current.expertId!==${JSON.stringify(owner.expertId)}||'accessToken' in current)throw Error('identity');
     if(document.cookie.includes('expert-session')||localStorage.length||sessionStorage.length||document.querySelector('#app').innerHTML.includes('es1.'))throw Error('token_leak');
     document.querySelector('[data-expert-logout]').click();const retry=document.querySelector('[data-expert-retry]');if(!retry.disabled)throw Error('logout_retry_unfenced');retry.click();retry.onclick?.();await wait(()=>document.querySelector('[data-expert-status]')?.textContent==='Войдите через Telegram.');
     const final=await (await fetch('/v1/expert/browser/session')).json();if(final.authenticated)throw Error('not_revoked');document.body.insertAdjacentHTML('beforeend','<p id="result">PASS</p>');
     }catch(error){document.body.insertAdjacentHTML('beforeend','<p id="result">FAIL:'+error.message+'</p>');}
+    finally { await fetch('/test/session-finished', {method:'POST'}); }
    </script></body></html>`);
     });
     await server.listen();
@@ -352,7 +371,9 @@ it("Chrome renders actual account login/logout through ordinary composition and 
           "--ignore-certificate-errors",
           "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1",
           `--user-data-dir=${join(directory, "profile")}`,
-          "--virtual-time-budget=15000",
+          ...(route === "/expert/account"
+            ? ["--virtual-time-budget=15000"]
+            : []),
           "--dump-dom",
           `${origin}${route}`,
         ],
