@@ -42,13 +42,24 @@ export async function migrateDb(
     const applied = await db.execute<{ hash: string; created_at: string }>(sql`
       select hash, created_at::text from drizzle.__drizzle_migrations order by id
     `);
+    const next = applied.rows[104];
+    const hasReviewedTwentySeatQuotas =
+      presence.rows[0]?.existing &&
+      expected.length === 104 &&
+      applied.rows.length === 105 &&
+      next?.hash ===
+        "2e6b355b8d54bbc8a09ff37ba731a6fae13681f06e38bafde61a3539abc459ab" &&
+      next.created_at === "1793152800035";
+    const prefix = hasReviewedTwentySeatQuotas
+      ? applied.rows.slice(0, -1)
+      : applied.rows;
     // Both branches used indexes 0039–0041 for different SQL. Timestamp-only
     // Drizzle replay would skip required migrations on the old main lineage.
     // Require an exact prefix of the deployed RC history before touching SQL;
     // an operator must reconcile any other history separately.
     if (
       (presence.rows[0]?.existing && applied.rows.length === 0) ||
-      applied.rows.some((row, index) => {
+      prefix.some((row, index) => {
         const migration = expected[index];
         return (
           !migration ||
@@ -58,6 +69,8 @@ export async function migrateDb(
       })
     )
       throw new Error("migration_history_reconciliation_required");
+    // Keep the campaign quotas and seat reservations intact on application rollback.
+    if (hasReviewedTwentySeatQuotas) return;
   }
   await migrate(db, { migrationsFolder });
 }
