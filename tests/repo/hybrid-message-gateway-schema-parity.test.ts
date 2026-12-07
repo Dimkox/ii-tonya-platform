@@ -175,6 +175,13 @@ describe("B1 schema/migration parity", () => {
         tag: "0103_focus_group_short_manager_codes",
         breakpoints: true,
       },
+      {
+        idx: 104,
+        version: "7",
+        when: 1793152800035,
+        tag: "0104_focus_group_twenty_seats",
+        breakpoints: true,
+      },
     ]);
   });
   it("mirrors every B3 policy numeric and derived-cost bound in Drizzle", () => {
