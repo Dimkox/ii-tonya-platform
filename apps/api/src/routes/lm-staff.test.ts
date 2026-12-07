@@ -337,10 +337,10 @@ it("limits FG category and capacity changes to configured managers in the workin
       });
     await send("/fg_quota 15 Психологи", 999);
     await send("/fg_quota 15 Психологи", 456, -2001);
-    await send("/fg_quota 16 Психологи");
+    await send("/fg_quota 21 Психологи");
     expect(setFocusQuota).not.toHaveBeenCalled();
-    await send("/fg_quota 15 Психологи");
-    expect(setFocusQuota).toHaveBeenCalledWith("Психологи", 15, "456");
+    await send("/fg_quota@ii_tonya_staff_bot 20 Психологи");
+    expect(setFocusQuota).toHaveBeenCalledWith("Психологи", 20, "456");
     await send("/fg_category 900 Психологи");
     expect(assignFocusQuota).toHaveBeenCalledWith("Психологи", "900", "456");
   } finally {

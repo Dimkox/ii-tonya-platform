@@ -556,7 +556,8 @@ export const focusGroupQuotaCategories = pgTable(
     botKey: text("bot_key").notNull(),
     category: text().notNull(),
     capacity: integer().notNull(),
-    configuredBy: bigint("configured_by", { mode: "bigint" }).notNull(),
+    configuredBy: bigint("configured_by", { mode: "bigint" }),
+    configuredByDbRole: text("configured_by_db_role"),
   },
   (t) => [
     primaryKey({ columns: [t.botKey, t.category] }),
@@ -566,11 +567,15 @@ export const focusGroupQuotaCategories = pgTable(
     ),
     check(
       "focus_group_quota_categories_capacity_check",
-      sql`${t.capacity} between 10 and 15`,
+      sql`${t.capacity} between 10 and 20`,
     ),
     check(
       "focus_group_quota_categories_configured_by_check",
       sql`${t.configuredBy}>0`,
+    ),
+    check(
+      "fg_quota_configuration_source",
+      sql`(${t.configuredBy} is not null and ${t.configuredByDbRole} is null) or (${t.configuredBy} is null and ${t.configuredByDbRole} is not null and ${t.configuredByDbRole} <> '')`,
     ),
   ],
 );

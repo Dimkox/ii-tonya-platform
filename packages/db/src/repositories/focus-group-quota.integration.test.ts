@@ -22,6 +22,110 @@ afterAll(async () => {
   await db?.stop();
 });
 
+const campaignCategories = [
+  "Голова и душа",
+  "Тело",
+  "Движение",
+  "Организаторы",
+  "Владельцы пространств",
+].sort();
+
+it("configures five twenty-seat categories atomically and records the actual database operator", async () => {
+  const scope = "campaign-quotas";
+  const run = (query: ReturnType<typeof sql>) => db.db.execute(query);
+  const configure = () => run(sql`select fg_set_campaign_quotas(${scope})`);
+  const rows = async () =>
+    (
+      await run(sql`select category, capacity, configured_by::text as staff,
+      configured_by_db_role = session_user as operator from focus_group_quota_categories
+      where bot_key=${scope}`)
+    ).rows;
+  await run(sql`select fg_set_quota(${scope},'Тело',15,99)`);
+  await run(sql`alter table focus_group_quota_categories add constraint fixture_reject_category
+    check (bot_key <> 'campaign-quotas' or category <> 'Организаторы')`);
+  await expect(configure()).rejects.toThrow();
+  await run(
+    sql`alter table focus_group_quota_categories drop constraint fixture_reject_category`,
+  );
+  expect(await rows()).toEqual([
+    { category: "Тело", capacity: 15, staff: "99", operator: null },
+  ]);
+  await configure();
+  expect((await rows()).map((row) => row.category).sort()).toEqual(
+    campaignCategories,
+  );
+  expect(
+    (await rows()).every(
+      (row) =>
+        row.capacity === 20 && row.staff === null && row.operator === true,
+    ),
+  ).toBe(true);
+  for (const seats of [9, 21])
+    expect(
+      (
+        await run(
+          sql`select fg_set_quota(${scope},'Тело',${seats},99) as saved`,
+        )
+      ).rows[0]?.saved,
+    ).toBe(false);
+  await expect(
+    run(
+      sql`update focus_group_quota_categories set capacity=21 where bot_key=${scope}`,
+    ),
+  ).rejects.toThrow();
+  expect(
+    (await run(sql`select fg_set_quota(${scope},'Тело',20,101) as saved`))
+      .rows[0]?.saved,
+  ).toBe(true);
+  await configure();
+  expect((await rows()).find((row) => row.category === "Тело")).toEqual({
+    category: "Тело",
+    capacity: 20,
+    staff: "101",
+    operator: null,
+  });
+  expect(
+    (await run(sql`select fg_set_quota(${scope},'Тело',19,null) as saved`))
+      .rows[0]?.saved,
+  ).toBe(false);
+  expect(
+    (
+      await run(sql`select exists(select from pg_proc p, aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+    where p.oid = 'fg_set_campaign_quotas(text)'::regprocedure and a.grantee=0 and a.privilege_type='EXECUTE') as allowed`)
+    ).rows[0]?.allowed,
+  ).toBe(false);
+});
+
+it("gives the twentieth place to one concurrent checkout and prevents a cut below active holds", async () => {
+  const scope = "twentieth-place";
+  await db.db.execute(sql`select fg_set_campaign_quotas(${scope})`);
+  await db.db
+    .execute(sql`insert into focus_group_members (bot_key,telegram_user_id,source_type)
+    select ${scope}, i, 'SELF_SERVICE' from generate_series(1,21) i`);
+  await db.db.execute(
+    sql`select fg_assign_quota(${scope},i,'Тело',99) from generate_series(1,21) i`,
+  );
+  const reserve = (id: number) =>
+    db.db.execute(
+      sql`select id from fg_reserve_quota_payment(${scope},${id},'split',1::smallint)`,
+    );
+  for (let id = 1; id < 20; id++) await reserve(id);
+  const contenders = await Promise.allSettled([reserve(20), reserve(21)]);
+  expect(
+    contenders.filter((result) => result.status === "fulfilled"),
+  ).toHaveLength(1);
+  expect(
+    contenders.filter((result) => result.status === "rejected"),
+  ).toHaveLength(1);
+  expect(
+    (
+      await db.db.execute(
+        sql`select fg_set_quota(${scope},'Тело',19,99) as saved`,
+      )
+    ).rows[0]?.saved,
+  ).toBe(false);
+});
+
 it("serializes the last place and preserves a dispatched seat across expiration, repeat checkout and installment two", async () => {
   const scope = "quota-race";
   const run = (query: ReturnType<typeof sql>) => db.db.execute(query);

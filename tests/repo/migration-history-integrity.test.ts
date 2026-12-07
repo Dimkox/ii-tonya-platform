@@ -308,6 +308,7 @@ const HAND_SQL_FUNCTIONS = [
   "fg_run_daily_payouts",
   "fg_sale_notice_eligible",
   "fg_second_deadline",
+  "fg_set_campaign_quotas",
   "fg_set_coupon_expiry",
   "fg_set_expert_reward_expiry",
   "fg_set_quota",
@@ -821,7 +822,7 @@ describe("migration history integrity", () => {
         .filter((entry) => existsSync(snapshotPath(entry.idx)))
         .map((entry) => entry.idx),
     );
-    expect(newest).toBe(103);
+    expect(newest).toBe(104);
     expect(newest).toBeLessThanOrEqual(
       Math.max(...journal.entries.map((entry) => entry.idx)),
     );
