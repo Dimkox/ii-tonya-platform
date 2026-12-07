@@ -35,23 +35,23 @@ swap at peak. The CI step gives Node a 3 GiB heap and runs the complete
 
 ### PDF, payment and browser fixtures in the direct CI gate
 
-Direct `ci` uses the local image `ii-tonya-test:scrum530-native-fixtures-v2`.
+Direct `ci` uses the local image `ii-tonya-test:scrum530-native-fixtures-v3`.
 It extends the pinned Claw seed and adds Python 3.11, the PostgreSQL 15.20
 client, nginx and Google Chrome 158.0.8127.88. The PostgreSQL test server stays
 at 17.5. The CI adapter verifies the seed and the actual image selected by
 Compose before running any tests. Its expected fixture image ID is
-`sha256:b371f78cb15b7f49d9ccd83d933b2e7d047ea3e0838f9f8a2767b65c55138dae`.
+`sha256:389abebe2439301702b0b79da105d086e9d2a63c7c68a638d0fc2c925f5604a5`.
 The image health check opens a temporary file in the runner's private
 `/ci-fixtures` mount, initializes Python's TLS context and verifies that
 psql, nginx, Chrome and OpenSSL start under the CI user.
 The database and release modes use the original seed.
 
 The recipe is `deploy/claw/Dockerfile.fixtures`. The retained private archive
-`native-fixtures-v2.oci.tar` has SHA-256
-`da6cc6725d950598f9a5ca86549ec0d4680289ba79d646db6986dfc39bb2213c`.
-For restoration, verify that checksum, run `docker image load -i native-fixtures-v2.oci.tar`
+on Claw at `~/.local/share/ii-tonya/ci-images/389abebe2439/native-fixtures-v3.oci.tar` has SHA-256
+`2b73d6ec47e7e0c2e73dcdffa4a411b402e8002031760380579345f1183918cd`.
+For restoration, verify that checksum, run `docker image load -i native-fixtures-v3.oci.tar`
 and compare the loaded tag's full ID. An intentional rebuild uses
-`docker build --provenance=false --pull=false -t ii-tonya-test:scrum530-native-fixtures-v2 - < deploy/claw/Dockerfile.fixtures`
+`docker build --provenance=false --pull=false -t ii-tonya-test:scrum530-native-fixtures-v3 - < deploy/claw/Dockerfile.fixtures`
 after the seed ID has been verified. Distribution updates may change the resulting ID.
 Review and record the new image before changing the gate pin.
 
