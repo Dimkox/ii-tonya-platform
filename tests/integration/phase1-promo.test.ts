@@ -9,7 +9,6 @@ import { PostgresExpertPromoRepository } from "../../packages/db/src/repositorie
 import { PostgresClientReferralRepository } from "../../packages/db/src/repositories/client-referral-repository.js";
 import { PostgresExpertReferralRepository } from "../../packages/db/src/repositories/expert-referral-repository.js";
 import { ExpertCodeCrypto } from "../../packages/application/src/expert-code-crypto.js";
-import { waitlistDisplayRefCode } from "../../packages/application/src/waitlist-funnel-v4.js";
 import { seedClientConsent } from "../../packages/db/src/testkit/client-consent.js";
 let database: ExpertReferralTestDatabase;
 let repo: PostgresExpertPromoRepository;
@@ -60,9 +59,15 @@ describe("Phase1 applicant promo PostgreSQL authority", () => {
     const first = await repo.register(input);
     const replay = await repo.register(input);
     expect(first.refCode).toMatch(/^promo_[0-9a-f]{32}$/u);
-    expect(replay).toMatchObject({ refCode: first.refCode, replay: true });
+    expect(first.displayRefCode).toMatch(/^REF_[A-ZА-ЯЁ][0-9]{5}$/u);
+    expect(replay).toMatchObject({
+      refCode: first.refCode,
+      displayRefCode: first.displayRefCode,
+      replay: true,
+    });
     expect(await repo.register(command(owner))).toMatchObject({
       refCode: first.refCode,
+      displayRefCode: first.displayRefCode,
       referralCount: 0,
       bonusPoints: 0,
       guideStatus: "none",
@@ -70,6 +75,24 @@ describe("Phase1 applicant promo PostgreSQL authority", () => {
     await expect(
       repo.register({ ...input, requestDigest: digest("changed") }),
     ).rejects.toThrow("promo_idempotency_conflict");
+  });
+  it("allocates separate short codes for concurrent owners and reuses each on replay", async () => {
+    const owners = await Promise.all([identity(), identity()]);
+    const issued = await Promise.all(
+      owners.flatMap((owner) => [
+        repo.register(command(owner)),
+        repo.register(command(owner)),
+      ]),
+    );
+    for (const [index, owner] of owners.entries()) {
+      const code = issued[index * 2]!.displayRefCode;
+      expect(code).toMatch(/^REF_[A-ZА-ЯЁ][0-9]{5}$/u);
+      expect(issued[index * 2 + 1]!.displayRefCode).toBe(code);
+      const guest = await identity();
+      await repo.register(command(guest, code));
+      expect((await repo.register(command(owner))).referralCount).toBe(1);
+    }
+    expect(issued[0]!.displayRefCode).not.toBe(issued[2]!.displayRefCode);
   });
   it("qualifies two unique identities exactly once under concurrency without financial grants", async () => {
     const owner = await identity();
@@ -416,13 +439,14 @@ describe("Phase1 applicant promo PostgreSQL authority", () => {
     await seedClientConsent(database.db, survivingId, "client_messaging");
     const owner = await identity("promo-fixture", undefined, erasedId);
     const originalStart = command(owner);
-    const code = (await repo.register(originalStart)).refCode;
+    const { refCode: code, displayRefCode } =
+      await repo.register(originalStart);
     const invitee = await identity();
     await repo.register(command(invitee, code));
     const second = await identity("promo-fixture", undefined, survivingId);
-    const secondCode = (await repo.register(command(second, code))).refCode;
-    const publicCode = waitlistDisplayRefCode(owner.userId, code);
-    expect(waitlistDisplayRefCode(second.userId, secondCode)).toBe(publicCode);
+    const secondRegistration = await repo.register(command(second, code));
+    expect(secondRegistration.displayRefCode).not.toBe(displayRefCode);
+    const publicCode = "REF_648464844CCD"; // Historical UUID prefix shared by both owners.
     const newcomer = await identity();
     await expect(repo.register(command(newcomer, publicCode))).rejects.toThrow(
       "promo_invalid_request",
@@ -464,6 +488,9 @@ describe("Phase1 applicant promo PostgreSQL authority", () => {
       "promo_invalid_request",
     );
     expect((await repo.register(command(second))).referralCount).toBe(0);
+    await expect(
+      repo.register(command(newcomer, displayRefCode)),
+    ).rejects.toThrow();
     expect(
       (
         await database.db.execute(
@@ -815,12 +842,20 @@ describe("Phase1 applicant promo PostgreSQL authority", () => {
     });
     expect(await repo.hasPendingEnrollmentConsent(scope)).toBe(false);
   });
-  it.each(["deep link", "typed after consent"])(
-    "accepts the public code from a waitlist invitation via %s",
-    async (entry) => {
+  it.each([
+    ["short code", "deep link"],
+    ["short code", "typed after consent"],
+    ["historical UUID code", "deep link"],
+    ["historical UUID code", "typed after consent"],
+  ])(
+    "accepts the %s from a waitlist invitation via %s",
+    async (format, entry) => {
       const owner = await identity();
-      const { refCode } = await repo.register(command(owner));
-      const publicCode = waitlistDisplayRefCode(owner.userId, refCode);
+      const { displayRefCode } = await repo.register(command(owner));
+      const publicCode =
+        format === "short code"
+          ? displayRefCode
+          : `REF_${owner.userId.replaceAll("-", "").slice(0, 12).toUpperCase()}`;
       const guest = {
         botKey: "promo-public-code",
         botId: "717171",
@@ -846,18 +881,13 @@ describe("Phase1 applicant promo PostgreSQL authority", () => {
       );
       expect(registration.attribution).toBe("created");
       expect(
-        (await repo.register(command(guest, publicCode))).attribution,
+        (await repo.register(command(guest, displayRefCode))).attribution,
       ).toBe("kept");
       expect((await repo.register(command(owner))).referralCount).toBe(1);
       const other = await identity();
       const otherCode = await repo.register(command(other));
       await expect(
-        repo.register(
-          command(
-            guest,
-            waitlistDisplayRefCode(other.userId, otherCode.refCode),
-          ),
-        ),
+        repo.register(command(guest, otherCode.displayRefCode)),
       ).rejects.toThrow("promo_attribution_locked");
     },
   );
