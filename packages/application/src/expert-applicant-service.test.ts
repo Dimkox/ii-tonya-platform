@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createExpertApplicantService } from "./expert-applicant-service.js";
+const consentFixture = "x".repeat(24);
 const scope = {
   botId: "123",
   botKey: "promo",
@@ -196,7 +197,7 @@ it("presents explicit consent before enrolling a new identity", async () => {
   const f = fixture();
   f.beginEnrollment.mockResolvedValueOnce({
     kind: "consent_required",
-    token: "synthetic_token_12345678",
+    token: consentFixture,
     policyVersion: "v1",
     document: {
       id: "doc",
@@ -210,7 +211,7 @@ it("presents explicit consent before enrolling a new identity", async () => {
   const r = await f.service.handle({ ...scope, text: "/start promo_abcdefgh" });
   expect(r.status).toBe("handled");
   expect(r.text).toContain("Synthetic explicit choice");
-  expect(r.text).toContain("/consent synthetic_token_12345678 granted");
+  expect(r.text).toContain(`/consent ${consentFixture} granted`);
   expect(f.register).not.toHaveBeenCalled();
 });
 it("keeps missing consent copy inactive", async () => {
@@ -224,12 +225,12 @@ it("accepts only explicit bound consent decision", async () => {
   const f = fixture();
   const r = await f.service.handle({
     ...scope,
-    text: "/consent synthetic_token_12345678 granted",
+    text: `/consent ${consentFixture} granted`,
   });
   expect(r.status).toBe("handled");
   expect(f.completeEnrollment).toHaveBeenCalledWith(
     expect.objectContaining({
-      token: "synthetic_token_12345678",
+      token: consentFixture,
       decision: "granted",
       requestKey: "123:10",
     }),
@@ -286,7 +287,7 @@ it("keeps oversized consent documents inactive instead of truncating legal text"
   const f = fixture();
   f.beginEnrollment.mockResolvedValueOnce({
     kind: "consent_required",
-    token: "synthetic_token_12345678",
+    token: consentFixture,
     policyVersion: "v1",
     document: {
       id: "doc",
