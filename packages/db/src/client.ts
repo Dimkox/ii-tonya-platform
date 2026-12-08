@@ -42,13 +42,24 @@ export async function migrateDb(
     const applied = await db.execute<{ hash: string; created_at: string }>(sql`
       select hash, created_at::text from drizzle.__drizzle_migrations order by id
     `);
+    const next = applied.rows[105];
+    const hasReviewedExpertReferralCodes =
+      presence.rows[0]?.existing &&
+      expected.length === 105 &&
+      applied.rows.length === 106 &&
+      next?.hash ===
+        "0ddc2c90fe3112652131bedcedc1a9bc530782f634a59288577439b57285bb18" &&
+      next.created_at === "1793152800036";
+    const prefix = hasReviewedExpertReferralCodes
+      ? applied.rows.slice(0, -1)
+      : applied.rows;
     // Both branches used indexes 0039–0041 for different SQL. Timestamp-only
     // Drizzle replay would skip required migrations on the old main lineage.
     // Require an exact prefix of the deployed RC history before touching SQL;
     // an operator must reconcile any other history separately.
     if (
       (presence.rows[0]?.existing && applied.rows.length === 0) ||
-      applied.rows.some((row, index) => {
+      prefix.some((row, index) => {
         const migration = expected[index];
         return (
           !migration ||
@@ -58,6 +69,8 @@ export async function migrateDb(
       })
     )
       throw new Error("migration_history_reconciliation_required");
+    // Keep the issued referral codes and their owners intact on application rollback.
+    if (hasReviewedExpertReferralCodes) return;
   }
   await migrate(db, { migrationsFolder });
 }

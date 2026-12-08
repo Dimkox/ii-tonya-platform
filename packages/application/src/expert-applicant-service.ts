@@ -349,7 +349,12 @@ export function createExpertApplicantService(deps: {
             };
           }
         }
+        const shortReferral =
+          /^(?:\/start )?(REF_[A-Za-zА-Яа-яЁё][0-9]{5})$/u.exec(
+            input.text.trim(),
+          );
         const promoCommand =
+          Boolean(shortReferral) ||
           /^(?:\/(?:start|consent)(?: |$)|\/optout_ref$|\/gender (?:female|male)$|promo_[0-9a-f]{32}$|REF_[0-9a-fA-F]{12}$)/u.test(
             input.text.trim(),
           );
@@ -428,9 +433,11 @@ export function createExpertApplicantService(deps: {
             input.text.trim(),
           );
         const start =
+          shortReferral ??
           /^\/start(?: ((?:promo|REF)_[A-Za-z0-9_-]{8,48}))?$/u.exec(
             input.text,
-          ) ?? (typedCode ? [input.text, typedCode[1]] : null);
+          ) ??
+          (typedCode ? [input.text, typedCode[1]] : null);
         if (start) {
           if (await deps.repository.isActiveResident?.(scope))
             return {
@@ -439,7 +446,9 @@ export function createExpertApplicantService(deps: {
             };
           const enrollmentCommand = {
             ...command(),
-            ...(start[1] ? { refCode: start[1] } : {}),
+            ...(start[1]
+              ? { refCode: shortReferral ? start[1].toUpperCase() : start[1] }
+              : {}),
           };
           const rejectedInputCode = (error: unknown): null => {
             if (

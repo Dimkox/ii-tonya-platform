@@ -1,3 +1,4 @@
+import { parseExpertPromoShortCode } from "./expert-promo-short-code.js";
 import {
   consentDocumentPublishable,
   decideFirstAttribution,
@@ -69,7 +70,8 @@ function readPromoCode(value: unknown): string | undefined {
   if (value === undefined) return undefined;
   if (
     typeof value !== "string" ||
-    !/^(?:promo_[0-9a-f]{32}|REF_[0-9a-fA-F]{12})$/u.test(value)
+    (!/^(?:promo_[0-9a-f]{32}|REF_[0-9a-fA-F]{12})$/u.test(value) &&
+      parseExpertPromoShortCode(value) === undefined)
   )
     return fail("promo_invalid_request");
   return value;
@@ -77,6 +79,17 @@ function readPromoCode(value: unknown): string | undefined {
 
 async function canonicalPromoCode(tx: Executor, code: string | undefined) {
   if (!code?.startsWith("REF_")) return code;
+  const shortNumber = parseExpertPromoShortCode(code);
+  if (shortNumber !== undefined) {
+    const available = await tx.execute<{ ready: boolean }>(
+      sql`select exists(select 1 from pg_attribute where attrelid='public.expert_promo_codes'::regclass and attname='short_number' and not attisdropped) as ready`,
+    );
+    if (!available.rows[0]?.ready) return fail("promo_invalid_request");
+    const { rows } = await tx.execute<{ refCode: string }>(
+      sql`select ref_code as "refCode" from expert_promo_codes where short_number=${shortNumber}`,
+    );
+    return rows[0]?.refCode ?? fail("promo_invalid_request");
+  }
   // Registration UUIDs survive erasure. A shared historical prefix must never change owners.
   const { rows } = await tx.execute<{ refCode: string | null }>(
     sql`select c.ref_code as "refCode" from expert_promo_registrations r
@@ -395,7 +408,10 @@ export class PostgresExpertPromoRepository {
         );
       }
       await tx.execute(
-        sql`insert into expert_promo_codes(user_id,ref_code) values(${userId}::uuid,${`promo_${randomBytes(16).toString("hex")}`}) on conflict(user_id) do nothing`,
+        sql`insert into expert_promo_codes(user_id,ref_code)
+            select ${userId}::uuid,${`promo_${randomBytes(16).toString("hex")}`}
+            where not exists (select 1 from expert_promo_codes where user_id=${userId}::uuid)
+            on conflict(user_id) do nothing`,
       );
       // Funnel state (WAIT-T01/T06): the personal code stays in expert_promo_codes;
       // the inviter code is stored separately and only on first registration.
