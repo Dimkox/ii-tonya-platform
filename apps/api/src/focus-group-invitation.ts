@@ -169,7 +169,12 @@ export async function focusGroupInvitation(
   }
   if (checkout && callback === "fg:pay:full") return checkout("full", 1);
   if (checkout && callback === "fg:pay:split") return checkout("split", 1);
-  if (checkout && callback === "fg:pay:second") return checkout("split", 2);
+  if (
+    checkout &&
+    (callback === "fg:pay:second" ||
+      (!callback && text.trim() === "Доплатить 25 000 ₽"))
+  )
+    return checkout("split", 2);
   if (callback) return null;
   const command = text.trim();
   if (checkout && /^\/fg_receipt(?:\s|$)/u.test(command)) {

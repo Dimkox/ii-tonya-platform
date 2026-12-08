@@ -158,8 +158,9 @@ export function createExpertApplicantComposition(
                 };
               const part = choice === "second" ? 2 : 1,
                 plan = choice === "full" ? "full" : "split";
-              const pending =
-                await db.execute(sql`select 1 from focus_group_members m
+              const pending = await db.execute<{
+                provider_payment_id: string | null;
+              }>(sql`select p.provider_payment_id from focus_group_members m
                 join focus_group_payment_intents p on p.member_id=m.id
                 join focus_group_quota_assignments a on a.member_id=m.id
                 where m.bot_key=${scope.botKey} and m.telegram_user_id=${input.telegramUserId}::bigint
@@ -171,6 +172,19 @@ export function createExpertApplicantComposition(
                   kind: "message" as const,
                   text: "Этот запрос уже закрыт или бронь истекла. Чтобы посмотреть актуальное предложение, отправьте /start.",
                   buttons: [],
+                };
+              if (pending.rows[0]?.provider_payment_id)
+                return {
+                  kind: "message" as const,
+                  text: "Адрес для чека по этому платежу уже передан в ЮKassa. Чтобы снова открыть ссылку на оплату, нажмите кнопку ниже.",
+                  buttons: [
+                    [
+                      {
+                        text: "Перейти к оплате",
+                        callback_data: "fg:pay:" + choice,
+                      },
+                    ],
+                  ],
                 };
               return focusCheckout(input)(plan, part, email);
             }

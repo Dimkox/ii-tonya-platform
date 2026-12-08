@@ -43,4 +43,11 @@ it("lets an invited expert select their own category before choosing a payment p
   ).toEqual(["fg:buy:full:events", "fg:buy:split:events"]);
   expect(plans?.buttons).toHaveLength(2);
   expect(checkout).not.toHaveBeenCalled();
+  await focusGroupInvitation(
+    "Доплатить 25 000 ₽",
+    undefined,
+    async () => "MANAGER",
+    checkout,
+  );
+  expect(checkout).toHaveBeenCalledWith("split", 2);
 });
