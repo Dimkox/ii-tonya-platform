@@ -408,6 +408,15 @@ it("normal migrateDb backfills a genuinely approved main73 rich service and pres
     await database.db.execute(
       sql`alter table expert_promo_registrations add constraint expert_promo_counts_for_inviter check (counts_for_inviter is not true or referrer_user_id is not null)`,
     );
+    // Current promo registration also reads the owner's short code.
+    await database.db.execute(
+      sql.raw(
+        await readFile(
+          join(source, "0105_expert_promo_short_codes.sql"),
+          "utf8",
+        ),
+      ),
+    );
     // Current card approval also records the 0075 lifecycle subject and work
     // notice; model only the columns it writes and drop it before migrateDb creates it.
     await database.db.execute(
@@ -416,6 +425,9 @@ it("normal migrateDb backfills a genuinely approved main73 rich service and pres
     const f = await secondRichFixture(),
       approved = await f.approve();
     expect(approved.reviewId).toBeTruthy();
+    await database.db.execute(
+      sql`alter table expert_promo_codes drop column short_number`,
+    );
     await database.db.execute(
       sql`alter table expert_card_drafts drop column initial_schedule; alter table resident_card_versions drop column initial_schedule; drop table expert_promo_funnel_state; alter table expert_promo_registrations drop constraint expert_promo_counts_for_inviter; alter table expert_promo_registrations drop column counts_for_inviter; drop table resident_lifecycle_subjects; drop table resident_work_notices`,
     );

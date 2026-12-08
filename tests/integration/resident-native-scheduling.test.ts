@@ -292,6 +292,15 @@ beforeAll(async () => {
   await database.db.execute(
     sql`alter table expert_promo_registrations add constraint expert_promo_counts_for_inviter check (counts_for_inviter is not true or referrer_user_id is not null)`,
   );
+  // Current promo registration also reads the owner's short code.
+  await database.db.execute(
+    sql.raw(
+      fs.readFileSync(
+        "packages/db/migrations/0105_expert_promo_short_codes.sql",
+        "utf8",
+      ),
+    ),
+  );
   expect(
     (await database.db.execute(sql`show server_version_num`)).rows[0]
       ?.server_version_num,
@@ -379,7 +388,10 @@ beforeAll(async () => {
         .digest("hex"),
     })),
   ).toEqual(manifest.migrations);
-  // Remove the fixture-only funnel table and column so the real migrations apply.
+  // Restore the historical promo schema before replaying the real migrations.
+  await database.db.execute(
+    sql`alter table expert_promo_codes drop column short_number`,
+  );
   await database.db.execute(
     sql`drop table expert_promo_funnel_state; alter table expert_promo_registrations drop constraint expert_promo_counts_for_inviter; alter table expert_promo_registrations drop column counts_for_inviter`,
   );
