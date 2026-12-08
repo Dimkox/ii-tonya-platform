@@ -145,6 +145,7 @@ export const SANDBOX_PAYMENT_ALLOWED_RELATIONS = new Set([
 ]);
 
 export const EXPERT_RESIDENCY_ALLOWED_MIGRATION_PATHS = new Set([
+  "packages/db/migrations/0105_expert_promo_short_codes.sql",
   "packages/db/migrations/0104_focus_group_twenty_seats.sql",
   "packages/db/migrations/0103_focus_group_short_manager_codes.sql",
   "packages/db/migrations/0102_focus_group_manager_contracts_and_receipts.sql",
@@ -152,6 +153,7 @@ export const EXPERT_RESIDENCY_ALLOWED_MIGRATION_PATHS = new Set([
   "packages/db/migrations/0100_focus_group_benefit_terms.sql",
   "packages/db/migrations/0099_focus_group_consultations.sql",
   "packages/db/migrations/0098_focus_group_sales_manager.sql",
+  "packages/db/migrations/meta/0105_snapshot.json",
   "packages/db/migrations/meta/0104_snapshot.json",
   "packages/db/migrations/meta/0103_snapshot.json",
   "packages/db/migrations/meta/0102_snapshot.json",
@@ -159,6 +161,7 @@ export const EXPERT_RESIDENCY_ALLOWED_MIGRATION_PATHS = new Set([
   "packages/db/migrations/meta/0100_snapshot.json",
   "packages/db/migrations/meta/0099_snapshot.json",
   "packages/db/migrations/meta/0098_snapshot.json",
+  "packages/db/migrations/state/0105_manifest.json",
   "packages/db/migrations/state/0104_manifest.json",
   "packages/db/migrations/state/0103_manifest.json",
   "packages/db/migrations/state/0102_manifest.json",
@@ -166,6 +169,7 @@ export const EXPERT_RESIDENCY_ALLOWED_MIGRATION_PATHS = new Set([
   "packages/db/migrations/state/0100_manifest.json",
   "packages/db/migrations/state/0099_manifest.json",
   "packages/db/migrations/state/0098_manifest.json",
+  "packages/db/migrations/state/0105_sql_objects.json",
   "packages/db/migrations/state/0104_sql_objects.json",
   "packages/db/migrations/state/0103_sql_objects.json",
   "packages/db/migrations/state/0102_sql_objects.json",
@@ -1613,6 +1617,10 @@ const approvedDependencySpecifiers = new Map([
 ]);
 const approvedMigrationHashes = new Map([
   [
+    "packages/db/migrations/0105_expert_promo_short_codes.sql",
+    "0ddc2c90fe3112652131bedcedc1a9bc530782f634a59288577439b57285bb18",
+  ],
+  [
     "packages/db/migrations/0104_focus_group_twenty_seats.sql",
     "2e6b355b8d54bbc8a09ff37ba731a6fae13681f06e38bafde61a3539abc459ab",
   ],
@@ -1639,6 +1647,10 @@ const approvedMigrationHashes = new Map([
   [
     "packages/db/migrations/0098_focus_group_sales_manager.sql",
     "af47f8adaceadfb59c09880defac7064feb5a29aec2648a35a5c49551cdf5262",
+  ],
+  [
+    "packages/db/migrations/meta/0105_snapshot.json",
+    "ad0914b3509c7f6161d52c22ef05148afceb542999c5642b3e3c027aa04ea627",
   ],
   [
     "packages/db/migrations/meta/0104_snapshot.json",
@@ -1669,6 +1681,10 @@ const approvedMigrationHashes = new Map([
     "fd9319af40ec9073a809c929471fe8ea0153daea37a5f532e39f57721d84f479",
   ],
   [
+    "packages/db/migrations/state/0105_manifest.json",
+    "6d241a146b6c176b09938aff1fce95cdfc14dae369d91452545654f662b92d24",
+  ],
+  [
     "packages/db/migrations/state/0104_manifest.json",
     "2cd8ec7714e363ca5a99f6327780b0306b5c5dc693be52bba875c86c6c922f50",
   ],
@@ -1695,6 +1711,10 @@ const approvedMigrationHashes = new Map([
   [
     "packages/db/migrations/state/0098_manifest.json",
     "9dcb27796af0fb6460a72fd511a7e906caa656141b61d1336b992621f176f903",
+  ],
+  [
+    "packages/db/migrations/state/0105_sql_objects.json",
+    "19cda90a0f5a304d1057b44b0ebae303bd5c1b2290e5beb4d19787b8e4db7fbe",
   ],
   [
     "packages/db/migrations/state/0104_sql_objects.json",
@@ -2843,7 +2863,7 @@ const approvedMigrationHashes = new Map([
   ],
   [
     "packages/db/migrations/meta/_journal.json",
-    "ea2ca2c50b79ea0363386eb989d9b1b835e9c083c7fd5845f604dd43a66e380d",
+    "d6edc95e01b271bba2534ee7b8031cad24972596453900988219d91c0196c139",
   ],
   [
     "packages/db/migrations/meta/0000_snapshot.json",
@@ -2955,7 +2975,7 @@ const approvedMigrationHashes = new Map([
   ],
   [
     "packages/db/migrations/meta/_journal.json",
-    "ea2ca2c50b79ea0363386eb989d9b1b835e9c083c7fd5845f604dd43a66e380d",
+    "d6edc95e01b271bba2534ee7b8031cad24972596453900988219d91c0196c139",
   ],
   [
     "packages/db/migrations/0091_expert_service_offer.sql",
@@ -4213,6 +4233,7 @@ export function isApprovedLargeScopeArtifact(
   read: () => string,
 ): boolean {
   const approvedSizes = new Map<string, number>([
+    ["packages/db/migrations/meta/0105_snapshot.json", 1306960],
     ["packages/db/migrations/meta/0104_snapshot.json", 1306064],
     ["packages/db/migrations/meta/0103_snapshot.json", 1305603],
     ["packages/db/migrations/meta/0102_snapshot.json", 1304874],
@@ -4220,6 +4241,7 @@ export function isApprovedLargeScopeArtifact(
     ["packages/db/migrations/meta/0100_snapshot.json", 1293829],
     ["packages/db/migrations/meta/0099_snapshot.json", 1292963],
     ["packages/db/migrations/meta/0098_snapshot.json", 1286997],
+    ["packages/db/migrations/state/0105_sql_objects.json", 2090490],
     ["packages/db/migrations/state/0104_sql_objects.json", 2088967],
     ["packages/db/migrations/state/0103_sql_objects.json", 2086877],
     ["packages/db/migrations/state/0102_sql_objects.json", 2082046],

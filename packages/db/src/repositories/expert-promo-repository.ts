@@ -3,6 +3,10 @@ import {
   decideFirstAttribution,
 } from "@ii-tonya/domain";
 import { saveExpertOfferProfileInTransaction } from "./expert-offer-v2.js";
+import {
+  formatExpertPromoShortCode,
+  parseExpertPromoShortCode,
+} from "./expert-promo-short-code.js";
 import { createHash, randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { PostgresExpertCampaignQuoteRepository } from "./expert-campaign-quote-repository.js";
@@ -27,6 +31,7 @@ export interface ExpertPromoCommand extends ExpertPromoScope {
 export interface ExpertPromoRegistration {
   userId: string;
   refCode: string;
+  displayRefCode: string;
   referralCount: number;
   bonusPoints: 0 | 100;
   bonusStatus: "none" | "frozen" | "superseded";
@@ -69,7 +74,8 @@ function readPromoCode(value: unknown): string | undefined {
   if (value === undefined) return undefined;
   if (
     typeof value !== "string" ||
-    !/^(?:promo_[0-9a-f]{32}|REF_[0-9a-fA-F]{12})$/u.test(value)
+    (!/^(?:promo_[0-9a-f]{32}|REF_[0-9a-fA-F]{12})$/u.test(value) &&
+      parseExpertPromoShortCode(value) === undefined)
   )
     return fail("promo_invalid_request");
   return value;
@@ -77,6 +83,13 @@ function readPromoCode(value: unknown): string | undefined {
 
 async function canonicalPromoCode(tx: Executor, code: string | undefined) {
   if (!code?.startsWith("REF_")) return code;
+  const shortNumber = parseExpertPromoShortCode(code);
+  if (shortNumber !== undefined) {
+    const { rows } = await tx.execute<{ refCode: string }>(
+      sql`select ref_code as "refCode" from expert_promo_codes where short_number=${shortNumber}`,
+    );
+    return rows[0]?.refCode ?? fail("promo_invalid_request");
+  }
   // Registration UUIDs survive erasure. A shared historical prefix must never change owners.
   const { rows } = await tx.execute<{ refCode: string | null }>(
     sql`select c.ref_code as "refCode" from expert_promo_registrations r
@@ -212,18 +225,20 @@ export class PostgresExpertPromoRepository {
     const row = (
       await tx.execute<{
         refCode: string;
+        shortNumber: number;
         referralCount: number;
         hasBonus: boolean;
         superseded: boolean;
         guideStatus: ExpertPromoRegistration["guideStatus"];
       }>(
-        sql`select c.ref_code as "refCode",(select count(*)::int from expert_promo_registrations r join users u on u.id=r.user_id and u.active=true where r.referrer_user_id=c.user_id and r.counts_for_inviter is distinct from false) as "referralCount", exists(select 1 from expert_promo_bonus_indications b where b.user_id=c.user_id) as "hasBonus", (exists(select 1 from expert_referral_reward_grants g join experts e on e.id=g.expert_id where e.user_id=c.user_id and g.amount_minor=100000) OR exists(select 1 from expert_referral_reward_maturities m join experts e on e.id=m.inviter_expert_id where e.user_id=c.user_id)) as superseded, coalesce((select status from expert_promo_guide_work w where w.user_id=c.user_id),'none') as "guideStatus" from expert_promo_codes c where c.user_id=${userId}::uuid`,
+        sql`select c.ref_code as "refCode",c.short_number as "shortNumber",(select count(*)::int from expert_promo_registrations r join users u on u.id=r.user_id and u.active=true where r.referrer_user_id=c.user_id and r.counts_for_inviter is distinct from false) as "referralCount", exists(select 1 from expert_promo_bonus_indications b where b.user_id=c.user_id) as "hasBonus", (exists(select 1 from expert_referral_reward_grants g join experts e on e.id=g.expert_id where e.user_id=c.user_id and g.amount_minor=100000) OR exists(select 1 from expert_referral_reward_maturities m join experts e on e.id=m.inviter_expert_id where e.user_id=c.user_id)) as superseded, coalesce((select status from expert_promo_guide_work w where w.user_id=c.user_id),'none') as "guideStatus" from expert_promo_codes c where c.user_id=${userId}::uuid`,
       )
     ).rows[0];
     if (!row) return fail("promo_registration_unavailable");
     return {
       userId,
       refCode: row.refCode,
+      displayRefCode: formatExpertPromoShortCode(row.shortNumber),
       referralCount: row.referralCount,
       bonusPoints: row.hasBonus && !row.superseded ? 100 : 0,
       bonusStatus: row.hasBonus
@@ -395,7 +410,10 @@ export class PostgresExpertPromoRepository {
         );
       }
       await tx.execute(
-        sql`insert into expert_promo_codes(user_id,ref_code) values(${userId}::uuid,${`promo_${randomBytes(16).toString("hex")}`}) on conflict(user_id) do nothing`,
+        sql`insert into expert_promo_codes(user_id,ref_code)
+            select ${userId}::uuid,${`promo_${randomBytes(16).toString("hex")}`}
+            where not exists (select 1 from expert_promo_codes where user_id=${userId}::uuid)
+            on conflict(user_id) do nothing`,
       );
       // Funnel state (WAIT-T01/T06): the personal code stays in expert_promo_codes;
       // the inviter code is stored separately and only on first registration.

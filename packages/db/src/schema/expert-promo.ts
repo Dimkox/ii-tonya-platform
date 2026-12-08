@@ -27,9 +27,21 @@ export const expertPromoCodes = pgTable(
   {
     userId: owner(),
     refCode: text("ref_code").notNull().unique(),
+    shortNumber: integer("short_number")
+      .generatedAlwaysAsIdentity({
+        minValue: 0,
+        startWith: 0,
+        maxValue: 5_899_999,
+      })
+      .notNull(),
     createdAt: createdAt(),
   },
   (t) => [
+    unique("expert_promo_codes_short_number_key").on(t.shortNumber),
+    check(
+      "expert_promo_codes_short_number_range",
+      sql`${t.shortNumber} BETWEEN 0 AND 5899999`,
+    ),
     check(
       "expert_promo_code_namespace",
       sql`${t.refCode} ~ '^promo_[0-9a-f]{32}$'`,
