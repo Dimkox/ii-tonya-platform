@@ -60,8 +60,22 @@ describe("WAIT-T04 funnel timers", () => {
   it("sends each claimed timer once and counts failures", async () => {
     const claimTimer = vi.fn(async ({ kind }: { kind: string }) =>
       kind === "message6"
-        ? [{ userId: "a", chatId: "1", refCode: "REF_A", referralCount: 0 }]
-        : [{ userId: "b", chatId: "2", refCode: "REF_B", referralCount: 1 }],
+        ? [
+            {
+              userId: "a",
+              chatId: "1",
+              displayRefCode: "REF_A",
+              referralCount: 0,
+            },
+          ]
+        : [
+            {
+              userId: "b",
+              chatId: "2",
+              displayRefCode: "REF_B",
+              referralCount: 1,
+            },
+          ],
     );
     const sendMessage = vi
       .fn()
@@ -90,7 +104,14 @@ describe("WAIT-T04 funnel timers", () => {
       {
         claimTimer: async ({ kind }) =>
           kind === "message6"
-            ? [{ userId: "u", chatId: "1", refCode: "REF_U", referralCount: 0 }]
+            ? [
+                {
+                  userId: "u",
+                  chatId: "1",
+                  displayRefCode: "REF_U",
+                  referralCount: 0,
+                },
+              ]
             : [],
         sendPhoto: async () => ({ messageId: "90" }),
         sendMessage: async () => {
@@ -144,7 +165,7 @@ describe("WAIT-v4 timers", () => {
     const p = {
       confirmFirstReminder: vi.fn(async () => true),
       claimTimer: vi.fn(async () => [
-        { userId: "u", chatId: "1", refCode: "REF_U", referralCount: 1 },
+        { userId: "u", chatId: "1", displayRefCode: "REF_U", referralCount: 1 },
       ]),
       sendMessage,
     };
@@ -172,7 +193,7 @@ describe("WAIT-v4 timers", () => {
               {
                 userId: "abcdef01-2345-4567-89ab-cdef01234567",
                 chatId: "1",
-                refCode: "promo_1234567890abcdef1234567890abcdef",
+                displayRefCode: "REF_Б00042",
                 referralCount: 0,
               },
             ]
@@ -190,7 +211,7 @@ describe("WAIT-v4 timers", () => {
     );
     expect(sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
-        text: expect.stringContaining("REF_ABCDEF012345"),
+        text: expect.stringContaining("REF_Б00042"),
       }),
     );
     expect(sendMessage).toHaveBeenCalledWith(
@@ -209,7 +230,7 @@ describe("WAIT-v4 timers", () => {
     const p = {
       confirmFirstReminder: vi.fn(async () => true),
       claimTimer: vi.fn(async () => [
-        { userId: "u", chatId: "1", refCode: "REF_U", referralCount: 0 },
+        { userId: "u", chatId: "1", displayRefCode: "REF_U", referralCount: 0 },
       ]),
       sendMessage,
       sendPhoto,

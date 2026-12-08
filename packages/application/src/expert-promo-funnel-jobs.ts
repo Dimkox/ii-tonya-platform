@@ -1,5 +1,3 @@
-import { waitlistDisplayRefCode } from "./waitlist-funnel-v4.js";
-
 /** WAIT-T03: PDF guide delivery through the promo bot's existing Telegram channel. */
 export interface ExpertPromoGuideDeliveryPorts {
   claimGuideDeliveries(input: {
@@ -66,7 +64,7 @@ export async function runExpertPromoFunnelTimers(
       {
         userId: string;
         chatId: string;
-        refCode: string;
+        displayRefCode: string;
         referralCount: number;
       }[]
     >;
@@ -100,7 +98,7 @@ export async function runExpertPromoFunnelTimers(
         const dynamic =
           kind === "message6"
             ? `\n\nСейчас по вашему коду зарегистрировано: **${count}** человек.\nОсталось пригласить ещё **${Math.max(0, 2 - count)}**!`
-            : `\n\nВаш личный промокод ${waitlistDisplayRefCode(target.userId, target.refCode)} всегда активен. Напишите слово **«ПРОМОКОД»**, и я снова дам готовые тексты для рассылки.`;
+            : `\n\nВаш личный промокод ${target.displayRefCode} всегда активен. Напишите слово **«ПРОМОКОД»**, и я снова дам готовые тексты для рассылки.`;
         const sent = await ports.sendMessage({
           chatId: target.chatId,
           text:

@@ -130,6 +130,15 @@ Database Gate runs.
 Do not force-push or rewrite shared history. Preserve failed CI runs as diagnostic
 evidence. Keep PR #4 Draft until Tasks 10–12 and their final checks are complete.
 
+### Post-deployment cleanup
+
+After verifying a production rollout, remove superseded release directories, completed
+uploads, archived project debug logs and disposable test databases, containers and
+build workspaces created for the release. Before removal, verify the selected release,
+rollback target, running processes, locks and artifact ownership. Keep the current
+release, its tested rollback, required release evidence, backups and financial audit
+records. Record the free space and verify readiness after cleanup.
+
 ### Pre-push gate
 
 Hosted GitHub Actions CI and Database Gate are available for this public repository.

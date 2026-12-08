@@ -16,7 +16,7 @@ function fixture(enabled = true) {
     });
   const register = port({
     userId: "u",
-    refCode: "promo_abcdef",
+    displayRefCode: "REF_A00007",
     referralCount: 2,
     bonusPoints: 100 as const,
     bonusStatus: "frozen" as const,
@@ -82,7 +82,7 @@ describe("applicant private promo", () => {
         requestKey: "123:10",
       }),
     );
-    expect(result.text).toContain("promo_abcdef");
+    expect(result.text).toContain("REF_A00007");
     expect(result.text).not.toContain("отправлен");
     expect(result.text).toContain("100");
   });
@@ -171,7 +171,7 @@ it("suppresses duplicate start delivery", async () => {
   const f = fixture();
   f.register.mockResolvedValueOnce({
     userId: "u",
-    refCode: "promo_abcdef",
+    displayRefCode: "REF_A00007",
     referralCount: 2,
     bonusPoints: 100,
     bonusStatus: "frozen",
@@ -381,7 +381,7 @@ it("remediation: start preserves non-price referral information alongside the re
   });
   const response = await service.handle({ ...scope, text: "/start" });
   expect(response.status).toBe("handled");
-  expect(response.text).toContain("promo_abcdef");
+  expect(response.text).toContain("REF_A00007");
   expect(response.text).toContain("100");
   expect(response.text).toContain("заморожены");
   expect(response.text).toContain("PDF");

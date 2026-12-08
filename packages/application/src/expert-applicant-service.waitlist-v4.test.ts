@@ -26,6 +26,7 @@ const approvedDocument = {
 };
 const registration = {
   userId: "u",
+  displayRefCode: "REF_A99998",
   refCode: "promo_0123456789abcdef0123456789abcdef",
   referralCount: 0,
   bonusPoints: 0,
@@ -142,28 +143,36 @@ describe("waitlist v4 applicant flow", () => {
       });
     },
   );
-  it("routes the issued REF code past both sales and form text handlers", async () => {
-    const { repository } = setup();
-    repository.beginEnrollment.mockResolvedValueOnce({ kind: "ready" });
-    const handle = vi.fn(async () => ({
-      status: "handled" as const,
-      text: "Ответ формы",
-    }));
-    const service = createExpertApplicantService({
-      enabled: true,
-      repository,
-      waitlistV4: { channelUrl: "https://t.me/ii_tonya_experts_promo" },
-      separatedSales: { handle },
-      verificationForm: { handle },
-    });
-    const refCode = "REF_0123456789AB";
-    const result = await service.handle({ ...base, text: refCode });
-    expect(result.text).toContain("код принят");
-    expect(repository.register).toHaveBeenCalledWith(
-      expect.objectContaining({ refCode }),
-    );
-    expect(handle).not.toHaveBeenCalled();
-  });
+  it.each([
+    "REF_0123456789AB",
+    "REF_A99998",
+    "REF_Ё00000",
+    "/start REF_Я99999",
+  ])(
+    "routes the issued code %s past both sales and form text handlers",
+    async (text) => {
+      const { repository } = setup();
+      repository.beginEnrollment.mockResolvedValueOnce({ kind: "ready" });
+      const handle = vi.fn(async () => ({
+        status: "handled" as const,
+        text: "Ответ формы",
+      }));
+      const service = createExpertApplicantService({
+        enabled: true,
+        repository,
+        waitlistV4: { channelUrl: "https://t.me/ii_tonya_experts_promo" },
+        separatedSales: { handle },
+        verificationForm: { handle },
+      });
+      const refCode = text.replace(/^\/start /u, "");
+      const result = await service.handle({ ...base, text });
+      expect(result.text).toContain("код принят");
+      expect(repository.register).toHaveBeenCalledWith(
+        expect.objectContaining({ refCode }),
+      );
+      expect(handle).not.toHaveBeenCalled();
+    },
+  );
   it("requests an offered guide only for a guide callback and reports the delivery state", async () => {
     const f = setup({ guide: true });
     await f.service.handle({ ...base, text: "wl:guide" });
@@ -398,7 +407,7 @@ describe("waitlist v4 applicant flow", () => {
     const chosen = await f.service.handle({ ...base, text: "wl:template:2" });
     expect(chosen.status).toBe("handled");
     if (chosen.status !== "handled") return;
-    expect(chosen.text).toContain("REF_0123456789AB");
+    expect(chosen.text?.split("REF_A99998")).toHaveLength(3);
     expect(chosen.text).toContain("ii_tonya_experts_promo");
   });
   it("links only the intact bytes of the presented document and suppresses a damaged notice", async () => {
