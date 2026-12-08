@@ -83,7 +83,7 @@ export function focusGroupCheckoutForBot(
           if (gate.rows[0]?.missing_interest !== false)
             return {
               kind: "message" as const,
-              text: "Сначала подтвердите интерес к участию.",
+              text: "Чтобы подтвердить интерес к участию, нажмите «Хочу в Фокус-группу».",
               buttons: [
                 [
                   {
