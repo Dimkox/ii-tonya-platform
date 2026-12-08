@@ -421,6 +421,9 @@ it.each(["22.12.2026 10:00", null])(
     const body = JSON.parse(String(send.mock.calls[0]![1]?.body));
     expect(body.reply_markup.inline_keyboard[0][0].url).toBe(invite);
     if (deadline) {
+      expect(body.reply_markup.inline_keyboard[1]).toEqual([
+        { text: "Доплатить 25 000 ₽", callback_data: "fg:pay:second" },
+      ]);
       expect(body.text).toContain(deadline);
       expect(body.text).toContain("25 000 ₽");
     } else {
@@ -430,9 +433,9 @@ it.each(["22.12.2026 10:00", null])(
 );
 
 it.each([
-  [20, false, "5 дней", "fg:pay:full"],
+  [20, false, "5 дней", "fg:categories"],
   [23, true, "2 дня", "fg:pay:second"],
-  [25, false, "последний день", "fg:pay:full"],
+  [25, false, "последний день", "fg:categories"],
 ] as const)(
   "sends the December %i campaign reminder for the applicable payment",
   async (day, split, phrase, action) => {

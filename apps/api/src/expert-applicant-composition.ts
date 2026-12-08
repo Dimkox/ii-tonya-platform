@@ -6,6 +6,7 @@ import {
   requestFocusGroupContact,
 } from "./focus-group-contacts.js";
 import { focusGroupCheckoutForBot } from "./focus-group-checkout.js";
+import { receiptPrompt } from "./focus-group-receipt-prompt.js";
 import {
   unavailablePromoSupport,
   type SupportHandler,
@@ -107,6 +108,14 @@ export function createExpertApplicantComposition(
           capabilities.focusGroupCheckout,
         )
       : undefined;
+  const installmentDue = async (chat: string) => {
+    const due =
+      await db.execute(sql`select 1 from focus_group_pending_installments d
+      join focus_group_members m on m.id=d.member_id join focus_group_quota_assignments a on a.member_id=m.id
+      where d.bot_key=${scope.botKey} and d.telegram_user_id=${chat}::bigint and m.declined_at is null
+        and a.annulled_at is null and a.refunded_at is null and clock_timestamp() <= d.deadline + interval '72 hours'`);
+    return due.rows.length > 0;
+  };
   const sales = new PostgresExpertSeparatedSalesRepository(db, scope);
   const promoFunnel =
     scope.waitlistV4Enabled && scope.guideFileId
@@ -117,6 +126,11 @@ export function createExpertApplicantComposition(
     : undefined;
   return {
     support: capabilities?.support ?? unavailablePromoSupport,
+    ...(focusCheckout
+      ? {
+          installmentDue,
+        }
+      : {}),
     ...(scope.waitlistLmEnabled
       ? {
           leadManager: createLmPromo(
@@ -129,6 +143,56 @@ export function createExpertApplicantComposition(
     ...(scope.focusGroupEnabled
       ? {
           focusGroup: async (input: LmInput) => {
+            if (focusCheckout && input.receiptReply) {
+              const choice = input.receiptReply;
+              const email = input.text.trim();
+              if (
+                email.length > 254 ||
+                !/^[^\s@<>]{1,64}@[^\s@<>]+\.[^\s@<>]+$/u.test(email)
+              )
+                return {
+                  kind: "message" as const,
+                  text: receiptPrompt(choice),
+                  promptEmail: true as const,
+                  buttons: [],
+                };
+              const part = choice === "second" ? 2 : 1,
+                plan = choice === "full" ? "full" : "split";
+              const pending =
+                await db.execute(sql`select 1 from focus_group_members m
+                join focus_group_payment_intents p on p.member_id=m.id
+                join focus_group_quota_assignments a on a.member_id=m.id
+                where m.bot_key=${scope.botKey} and m.telegram_user_id=${input.telegramUserId}::bigint
+                  and p.plan=${plan} and p.installment=${part} and p.captured_at is null and p.expires_at>clock_timestamp()
+                  and (p.installment=2 or a.dispatched_at is not null or a.held_until>clock_timestamp())
+                  and a.annulled_at is null and a.refunded_at is null and m.declined_at is null`);
+              if (!pending.rows.length)
+                return {
+                  kind: "message" as const,
+                  text: "Этот запрос уже закрыт или бронь истекла. Чтобы посмотреть актуальное предложение, отправьте /start.",
+                  buttons: [],
+                };
+              return focusCheckout(input)(plan, part, email);
+            }
+            if (
+              focusCheckout &&
+              (input.text.trim() === "/start" ||
+                input.callbackData === "fg:categories")
+            ) {
+              if (await installmentDue(input.telegramUserId))
+                return {
+                  kind: "message" as const,
+                  text: "Первый взнос получен. Осталось внести 25 000 ₽ в течение трёх недель после первого платежа.",
+                  buttons: [
+                    [
+                      {
+                        text: "Доплатить 25 000 ₽",
+                        callback_data: "fg:pay:second",
+                      },
+                    ],
+                  ],
+                };
+            }
             if (input.callbackData === "fg:profile:start") {
               const result = await db.execute<{ allowed: boolean }>(
                 sql`select exists(select 1 from channel_identities c where
@@ -185,6 +249,16 @@ export function createExpertApplicantComposition(
                   ),
                 () => focusGroupPartnerName(db, scope, input.telegramUserId),
                 () => hasFocusGroupInterest(db, scope, input.telegramUserId),
+                async (label) => {
+                  const result = await db.execute<{
+                    saved: boolean;
+                  }>(sql`select fg_assign_quota(m.bot_key,m.telegram_user_id,${label},m.telegram_user_id) as saved
+                    from focus_group_members m where m.bot_key=${scope.botKey} and m.telegram_user_id=${input.telegramUserId}::bigint and m.declined_at is null
+                    and m.enrollment_closed_at is null and fg_offer_open(clock_timestamp())
+                    and not exists(select 1 from focus_group_payment_intents p where p.member_id=m.id and p.captured_at is not null)
+                    and not exists(select 1 from focus_group_quota_legacy l where l.member_id=m.id)`);
+                  return result.rows[0]?.saved === true;
+                },
               )
             );
           },

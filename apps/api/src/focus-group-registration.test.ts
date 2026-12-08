@@ -16,7 +16,7 @@ it("returns the persisted manager code only after consent", async () => {
   const consent = vi.fn(async () => "MP_FG_7842");
   const accept = await salesManagerRegistration("", "fg:mp:accept", consent);
   expect(accept?.text).toContain("MP_FG_7842");
-  expect(accept?.text).toContain("отправить код в промобот");
+  expect(accept?.text).toContain("выбирает категорию");
   expect(accept?.text).toContain("48 000 ₽");
   expect(accept?.text).toContain("продажа будет закреплена за вами");
   expect(accept?.buttons.flat()).toContainEqual({

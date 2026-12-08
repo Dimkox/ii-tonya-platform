@@ -3,7 +3,10 @@ import type {
   ResidentDocument,
 } from "@ii-tonya/application";
 
-export type LmInput = Parameters<ExpertApplicantService["handle"]>[0];
+import type { ReceiptChoice } from "./focus-group-receipt-prompt.js";
+export type LmInput = Parameters<ExpertApplicantService["handle"]>[0] & {
+  receiptReply?: ReceiptChoice;
+};
 export type LmButton = {
   text: string;
   callback_data?: string;
@@ -13,7 +16,7 @@ export type LmButton = {
 };
 type Buttons = LmButton[][];
 export type LmResult =
-  | { kind: "message"; text: string; buttons: Buttons }
+  | { kind: "message"; text: string; buttons: Buttons; promptEmail?: true }
   | { kind: "document"; document: string; caption: string; buttons: Buttons }
   | { kind: "duplicate" }
   | { kind: "continue"; text: string };
