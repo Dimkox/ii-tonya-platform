@@ -176,6 +176,13 @@ it("reconstructs lifecycle75 from SQL with owned deferred delivery authority and
       tag: "0104_focus_group_twenty_seats",
       breakpoints: true,
     },
+    {
+      idx: 105,
+      version: "7",
+      when: 1793152800036,
+      tag: "0105_expert_promo_short_codes",
+      breakpoints: true,
+    },
   ]);
   expect(journal.at(-1).when).toBeGreaterThan(journal.at(-2).when);
 });

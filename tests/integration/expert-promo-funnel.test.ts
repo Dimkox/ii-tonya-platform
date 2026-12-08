@@ -106,7 +106,7 @@ describe("WAIT-T03 guide delivery authority", () => {
   });
   it("WAIT-T04 fires 48h and 5d timers once, honours opt-out and count>=2", async () => {
     const owner = await identity();
-    const { refCode } = await promo.register(command(owner));
+    const { refCode, displayRefCode } = await promo.register(command(owner));
     await promo.register(command(await identity(), refCode));
     const quiet = await identity();
     await promo.register(command(quiet));
@@ -121,6 +121,7 @@ describe("WAIT-T03 guide delivery authority", () => {
       userId: owner.userId,
       chatId: owner.chatId,
       refCode,
+      displayRefCode,
       referralCount: 1,
     };
     expect(m6).toContainEqual(expectedTarget);
@@ -427,7 +428,6 @@ describe("WAIT-011 confirmed first reminder and courtesy guide dispatch", () => 
 describe("expert promo enrollment and Telegram guide delivery", () => {
   const botId = "717171";
   const user = { id: 920021, is_bot: false };
-  const chat = { id: user.id, type: "private" };
   const env = {
     DATABASE_URL: "postgresql://localhost/test",
     ALLOW_INSECURE_LOCAL_DATABASE: "true",
@@ -512,7 +512,7 @@ describe("expert promo enrollment and Telegram guide delivery", () => {
     );
     const publicCode =
       "REF_" + owner.userId.replaceAll("-", "").slice(0, 12).toUpperCase();
-    for (const unavailable of [owner.refCode, publicCode])
+    for (const unavailable of [owner.refCode, publicCode, owner.displayRefCode])
       await expect(
         promo.beginEnrollment(command(newUser, unavailable)),
       ).rejects.toThrow("promo_code_unavailable");
@@ -547,15 +547,11 @@ describe("expert promo enrollment and Telegram guide delivery", () => {
     ).toEqual([{ referrer_user_id: null, counts_for_inviter: false }]);
   });
 
-  it("delivers the five-day guide once after the recipient clicks its Telegram button", async () => {
-    const config = loadEnv(env);
-    const lifecycle = createDefaultLifecycle();
-    lifecycle.preflight(config);
-    const app = await buildApp(
-      await lifecycle.dependencies(config, database.db),
-    );
-    let updateId = 0;
-    const post = async (input: { text: string } | { callback: string }) => {
+  function privateChat(app: Awaited<ReturnType<typeof buildApp>>, id: number) {
+    const from = { id, is_bot: false };
+    const chat = { id, type: "private" };
+    return async (input: { text: string } | { callback: string }) => {
+      const updateId = ++sequence;
       const response = await app.inject({
         method: "POST",
         url: `/v1/webhooks/telegram/expert-promo/${env.EXPERT_PROMO_TELEGRAM_BOT_KEY}`,
@@ -564,13 +560,13 @@ describe("expert promo enrollment and Telegram guide delivery", () => {
             env.EXPERT_PROMO_TELEGRAM_WEBHOOK_SECRET,
         },
         payload: {
-          update_id: ++updateId,
+          update_id: updateId,
           ...("text" in input
-            ? { message: { from: user, chat, text: input.text } }
+            ? { message: { from, chat, text: input.text } }
             : {
                 callback_query: {
                   id: String(updateId),
-                  from: user,
+                  from,
                   message: { from: { id: Number(botId), is_bot: true }, chat },
                   data: input.callback,
                 },
@@ -580,6 +576,78 @@ describe("expert promo enrollment and Telegram guide delivery", () => {
       expect(response.statusCode).toBe(200);
       return response.json<TelegramPayload>();
     };
+  }
+
+  it("keeps the first personal invitation through the webhook with focus group and lead manager enabled", async () => {
+    const config = loadEnv({
+      ...env,
+      FOCUS_GROUP_ENABLED: "true",
+      WAITLIST_LM_ENABLED: "true",
+    });
+    const lifecycle = createDefaultLifecycle();
+    lifecycle.preflight(config);
+    const app = await buildApp(
+      await lifecycle.dependencies(config, database.db),
+    );
+    const firstId = 920041;
+    const guestId = 920042;
+    const issue = async (id: number) => {
+      const post = privateChat(app, id);
+      const welcome = await post({ text: "/start" });
+      const consent = await post({
+        callback: button(welcome, "Согласен(на), поехали"),
+      });
+      const offer = await post({
+        callback: button(consent, "Нет, я первый/первая"),
+      });
+      const choices = await post({
+        callback: button(offer, "Да, дай мне промокод и текст"),
+      });
+      const invite = await post({
+        callback: button(choices, "Вариант 1 — Информативный"),
+      });
+      const code = invite.text?.match(
+        /REF_[A-Z][0-9]{5}(?![\p{L}\p{N}_])/u,
+      )?.[0];
+      if (!code) throw new Error("Missing short public code in invitation");
+      return code;
+    };
+    try {
+      const first = await issue(firstId);
+      const another = await issue(920043);
+      const post = privateChat(app, guestId);
+      const welcome = await post({ text: `/start ${first}` });
+      await post({ callback: button(welcome, "Согласен(на), поехали") });
+      await post({ text: "/start" });
+      await post({ text: `/start ${another}` });
+      const attribution = await database.db.execute(sql`
+        select inviter.external_id, r.counts_for_inviter,
+               exists(select 1 from focus_group_members fg
+                      where fg.bot_key=guest.bot_key and fg.telegram_user_id=${guestId}) as focus_group_member
+        from channel_identities guest
+        join expert_promo_registrations r on r.user_id=guest.user_id
+        join channel_identities inviter on inviter.user_id=r.referrer_user_id and inviter.bot_key=guest.bot_key
+        where guest.bot_key=${env.EXPERT_PROMO_TELEGRAM_BOT_KEY} and guest.external_id=${String(guestId)}`);
+      expect(attribution.rows).toEqual([
+        {
+          external_id: String(firstId),
+          counts_for_inviter: true,
+          focus_group_member: false,
+        },
+      ]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("delivers the five-day guide once after the recipient clicks its Telegram button", async () => {
+    const config = loadEnv(env);
+    const lifecycle = createDefaultLifecycle();
+    lifecycle.preflight(config);
+    const app = await buildApp(
+      await lifecycle.dependencies(config, database.db),
+    );
+    const post = privateChat(app, user.id);
     const sent: { method: string; body: TelegramPayload }[] = [];
     const workerConfig = loadEnv({
       ...env,
@@ -612,7 +680,9 @@ describe("expert promo enrollment and Telegram guide delivery", () => {
       const invite = await post({
         callback: button(materials, "Вариант 1 — Информативный"),
       });
-      const personalCode = invite.text?.match(/REF_[A-F0-9]{12}/u)?.[0];
+      const personalCode = invite.text?.match(
+        /REF_[A-ZА-ЯЁ][0-9]{5}(?![\p{L}\p{N}_])/u,
+      )?.[0];
       expect(personalCode).toBeDefined();
       const participant = sql`(select user_id from channel_identities where bot_key=${env.EXPERT_PROMO_TELEGRAM_BOT_KEY} and external_id=${String(user.id)})`;
       await database.db.execute(

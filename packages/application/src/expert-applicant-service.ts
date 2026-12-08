@@ -14,7 +14,6 @@ import {
 import { createHash } from "node:crypto";
 import {
   renderWaitlistInvite,
-  waitlistDisplayRefCode,
   waitlistV4Text,
   type WaitlistV4Config,
   type WaitlistInviteVariant,
@@ -84,7 +83,7 @@ export interface ExpertApplicantRepository {
   resolve(scope: ExpertApplicantScope): Promise<{ userId: string } | null>;
   register(input: Command & { refCode?: string; directStart?: true }): Promise<{
     userId: string;
-    refCode: string;
+    displayRefCode: string;
     referralCount: number;
     bonusPoints: 0 | 100;
     bonusStatus: "none" | "frozen" | "superseded";
@@ -339,17 +338,19 @@ export function createExpertApplicantService(deps: {
                 },
               };
             }
-            const displayCode = waitlistDisplayRefCode(
-              registration.userId,
-              registration.refCode,
-            );
+            const displayCode = registration.displayRefCode;
             return {
               status: "handled",
               text: `Вот ваш персональный промокод: ${displayCode}\n\n${renderWaitlistInvite(Number(choice[1]) as WaitlistInviteVariant, displayCode, channelUrl)}\n\n${waitlistV4Text.materialsFooter}`,
             };
           }
         }
+        const shortReferral =
+          /^(?:\/start )?(REF_[A-Za-zА-Яа-яЁё][0-9]{5})$/u.exec(
+            input.text.trim(),
+          );
         const promoCommand =
+          Boolean(shortReferral) ||
           /^(?:\/(?:start|consent)(?: |$)|\/optout_ref$|\/gender (?:female|male)$|promo_[0-9a-f]{32}$|REF_[0-9a-fA-F]{12}$)/u.test(
             input.text.trim(),
           );
@@ -428,9 +429,11 @@ export function createExpertApplicantService(deps: {
             input.text.trim(),
           );
         const start =
+          shortReferral ??
           /^\/start(?: ((?:promo|REF)_[A-Za-z0-9_-]{8,48}))?$/u.exec(
             input.text,
-          ) ?? (typedCode ? [input.text, typedCode[1]] : null);
+          ) ??
+          (typedCode ? [input.text, typedCode[1]] : null);
         if (start) {
           if (await deps.repository.isActiveResident?.(scope))
             return {
@@ -439,7 +442,9 @@ export function createExpertApplicantService(deps: {
             };
           const enrollmentCommand = {
             ...command(),
-            ...(start[1] ? { refCode: start[1] } : {}),
+            ...(start[1]
+              ? { refCode: shortReferral ? start[1].toUpperCase() : start[1] }
+              : {}),
           };
           const rejectedInputCode = (error: unknown): null => {
             if (
@@ -553,7 +558,7 @@ export function createExpertApplicantService(deps: {
               ? "Предварительные 100 бонусов заморожены и входят в квалифицированное вознаграждение; доступного баланса пока нет."
               : "";
           const registrationText =
-            `Ваш промокод: ${result.refCode}. Уникальных регистраций: ${result.referralCount}. ${guide} ${bonus}`.trim();
+            `Ваш промокод: ${result.displayRefCode}. Уникальных регистраций: ${result.referralCount}. ${guide} ${bonus}`.trim();
           if (deps.waitlistV4) {
             let greeting: string = waitlistV4Text.pioneer;
             if (result.replay && !result.attribution)
@@ -607,7 +612,7 @@ export function createExpertApplicantService(deps: {
           if (result.replay) return { status: "duplicate" };
           return {
             status: "handled",
-            text: `Ваш промокод: ${result.refCode}. Уникальных регистраций: ${result.referralCount}. Тарифы: /tariffs. ${guide} ${bonus}`.trim(),
+            text: `Ваш промокод: ${result.displayRefCode}. Уникальных регистраций: ${result.referralCount}. Тарифы: /tariffs. ${guide} ${bonus}`.trim(),
           };
         }
         const consent =

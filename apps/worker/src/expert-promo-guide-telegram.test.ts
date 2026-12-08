@@ -55,6 +55,7 @@ describe("WAIT-T03 guide availability", () => {
     userId: "b0000000-1234-4000-8000-000000000001",
     chatId: "42",
     refCode: "promo_" + "a".repeat(32),
+    displayRefCode: "REF_A00007",
     referralCount: 1,
   };
   async function exercise(selector?: string) {

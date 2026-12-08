@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { formatExpertPromoShortCode } from "./expert-promo-short-code.js";
 import type { DrizzleDb } from "../client.js";
 import {
   captureClientConsentAuthority,
@@ -15,6 +16,7 @@ export interface ExpertPromoFunnelTarget {
 
 interface ExpertPromoTimerTarget extends ExpertPromoFunnelTarget {
   refCode: string;
+  displayRefCode: string;
   referralCount: number;
 }
 
@@ -220,9 +222,10 @@ export class PostgresExpertPromoFunnelRepository {
           userId: string;
           chatId: string | null;
           refCode: string;
+          shortNumber: number;
           referralCount: number;
         }>(
-          sql`select f.user_id "userId",${this.chat(sql`f.user_id`)} "chatId",i.ref_code "refCode",(select count(*)::int from expert_promo_registrations r join users ru on ru.id=r.user_id and ru.active where r.referrer_user_id=f.user_id and r.counts_for_inviter is distinct from false) "referralCount" from expert_promo_funnel_state f join expert_promo_codes i on i.user_id=f.user_id join users u on u.id=f.user_id and u.active where f.status='REFERRAL_ACTIVE' and not f.opt_out_ref and f.${marker} is null and (${sql.raw(input.kind === "message6" ? "f.code_issued_at" : "f.message6_confirmed_at")})<=clock_timestamp()-${age} and not exists(select 1 from expert_promo_guide_work w where w.user_id=f.user_id and w.status='delivered') and (select count(*) from expert_promo_registrations r join users ru on ru.id=r.user_id and ru.active where r.referrer_user_id=f.user_id and r.counts_for_inviter is distinct from false)<2 order by f.code_issued_at,f.user_id limit ${limit} for update of f skip locked`,
+          sql`select f.user_id "userId",${this.chat(sql`f.user_id`)} "chatId",i.ref_code "refCode",i.short_number "shortNumber",(select count(*)::int from expert_promo_registrations r join users ru on ru.id=r.user_id and ru.active where r.referrer_user_id=f.user_id and r.counts_for_inviter is distinct from false) "referralCount" from expert_promo_funnel_state f join expert_promo_codes i on i.user_id=f.user_id join users u on u.id=f.user_id and u.active where f.status='REFERRAL_ACTIVE' and not f.opt_out_ref and f.${marker} is null and (${sql.raw(input.kind === "message6" ? "f.code_issued_at" : "f.message6_confirmed_at")})<=clock_timestamp()-${age} and not exists(select 1 from expert_promo_guide_work w where w.user_id=f.user_id and w.status='delivered') and (select count(*) from expert_promo_registrations r join users ru on ru.id=r.user_id and ru.active where r.referrer_user_id=f.user_id and r.counts_for_inviter is distinct from false)<2 order by f.code_issued_at,f.user_id limit ${limit} for update of f skip locked`,
         )
       ).rows;
       const claimed: ExpertPromoTimerTarget[] = [];
@@ -232,7 +235,13 @@ export class PostgresExpertPromoFunnelRepository {
         await tx.execute(
           sql`update expert_promo_funnel_state set ${marker}=clock_timestamp() where user_id=${row.userId}::uuid and ${marker} is null`,
         );
-        claimed.push({ ...row, chatId: row.chatId });
+        claimed.push({
+          userId: row.userId,
+          chatId: row.chatId,
+          refCode: row.refCode,
+          displayRefCode: formatExpertPromoShortCode(row.shortNumber),
+          referralCount: row.referralCount,
+        });
       }
       return claimed;
     });

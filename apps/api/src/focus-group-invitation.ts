@@ -104,7 +104,8 @@ export async function focusGroupInvitation(
     /^(?:\/start\s+)?(MG_FG_[0-9]{4}|MP_FG_[A-Z0-9]{1,48}|LM_[1-9][0-9]{0,19}_[A-Z0-9]{4,32})$/iu.exec(
       command,
     );
-  const organicReferral = /^(?:\/start )?REF_[0-9a-f]{12}$/iu.test(command);
+  const organicReferral =
+    /^(?:\/start )?REF_(?:[0-9a-f]{12}|[A-ZА-ЯЁ][0-9]{5})$/iu.test(command);
   const otherStartCode =
     /^\/start (?!REF_|promo_|card_|coupon_|expert_|LM_|MP_|MG_)[A-Za-z0-9_-]{1,64}$/iu.test(
       command,

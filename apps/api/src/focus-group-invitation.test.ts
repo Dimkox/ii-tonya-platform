@@ -30,7 +30,13 @@ it.each([
   expect(enter).not.toHaveBeenCalled();
 });
 
-it.each(["/start REF_0123456789AB", "REF_0123456789AB", "/start summer2026"])(
+it.each([
+  "/start REF_0123456789AB",
+  "REF_0123456789AB",
+  "REF_Ё00000",
+  "/start REF_A99998",
+  "/start summer2026",
+])(
   "offers organic entry on %s only when eligible and preserves the original route otherwise",
   async (command) => {
     const enter = vi

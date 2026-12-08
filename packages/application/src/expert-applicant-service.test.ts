@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createExpertApplicantService } from "./expert-applicant-service.js";
+const consentFixture = "x".repeat(24);
 const scope = {
   botId: "123",
   botKey: "promo",
@@ -16,7 +17,7 @@ function fixture(enabled = true) {
     });
   const register = port({
     userId: "u",
-    refCode: "promo_abcdef",
+    displayRefCode: "REF_A00007",
     referralCount: 2,
     bonusPoints: 100 as const,
     bonusStatus: "frozen" as const,
@@ -82,7 +83,7 @@ describe("applicant private promo", () => {
         requestKey: "123:10",
       }),
     );
-    expect(result.text).toContain("promo_abcdef");
+    expect(result.text).toContain("REF_A00007");
     expect(result.text).not.toContain("отправлен");
     expect(result.text).toContain("100");
   });
@@ -171,7 +172,7 @@ it("suppresses duplicate start delivery", async () => {
   const f = fixture();
   f.register.mockResolvedValueOnce({
     userId: "u",
-    refCode: "promo_abcdef",
+    displayRefCode: "REF_A00007",
     referralCount: 2,
     bonusPoints: 100,
     bonusStatus: "frozen",
@@ -196,7 +197,7 @@ it("presents explicit consent before enrolling a new identity", async () => {
   const f = fixture();
   f.beginEnrollment.mockResolvedValueOnce({
     kind: "consent_required",
-    token: "synthetic_token_12345678",
+    token: consentFixture,
     policyVersion: "v1",
     document: {
       id: "doc",
@@ -210,7 +211,7 @@ it("presents explicit consent before enrolling a new identity", async () => {
   const r = await f.service.handle({ ...scope, text: "/start promo_abcdefgh" });
   expect(r.status).toBe("handled");
   expect(r.text).toContain("Synthetic explicit choice");
-  expect(r.text).toContain("/consent synthetic_token_12345678 granted");
+  expect(r.text).toContain(`/consent ${consentFixture} granted`);
   expect(f.register).not.toHaveBeenCalled();
 });
 it("keeps missing consent copy inactive", async () => {
@@ -224,12 +225,12 @@ it("accepts only explicit bound consent decision", async () => {
   const f = fixture();
   const r = await f.service.handle({
     ...scope,
-    text: "/consent synthetic_token_12345678 granted",
+    text: `/consent ${consentFixture} granted`,
   });
   expect(r.status).toBe("handled");
   expect(f.completeEnrollment).toHaveBeenCalledWith(
     expect.objectContaining({
-      token: "synthetic_token_12345678",
+      token: consentFixture,
       decision: "granted",
       requestKey: "123:10",
     }),
@@ -286,7 +287,7 @@ it("keeps oversized consent documents inactive instead of truncating legal text"
   const f = fixture();
   f.beginEnrollment.mockResolvedValueOnce({
     kind: "consent_required",
-    token: "synthetic_token_12345678",
+    token: consentFixture,
     policyVersion: "v1",
     document: {
       id: "doc",
@@ -381,7 +382,7 @@ it("remediation: start preserves non-price referral information alongside the re
   });
   const response = await service.handle({ ...scope, text: "/start" });
   expect(response.status).toBe("handled");
-  expect(response.text).toContain("promo_abcdef");
+  expect(response.text).toContain("REF_A00007");
   expect(response.text).toContain("100");
   expect(response.text).toContain("заморожены");
   expect(response.text).toContain("PDF");
