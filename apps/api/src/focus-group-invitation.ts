@@ -11,7 +11,47 @@ export type FocusGroupCheckout = (
   plan: "full" | "split",
   installment: 1 | 2,
   receiptEmail?: string,
+  expectedCategory?: string,
 ) => Promise<Extract<LmResult, { kind: "message" }>>;
+
+const categories = [
+  [
+    "mind",
+    "Голова и душа",
+    "Психологи, коучи и специалисты по эмоциональному благополучию.",
+  ],
+  [
+    "body",
+    "Тело",
+    "Массажисты и специалисты по уходу за телом и телесным практикам.",
+  ],
+  ["movement", "Движение", "Тренеры, инструкторы по йоге, танцам и фитнесу."],
+  [
+    "events",
+    "Организаторы",
+    "Организаторы ретритов, мастер-классов и других мероприятий.",
+  ],
+  [
+    "spaces",
+    "Владельцы пространств",
+    "Владельцы студий, залов и площадок для занятий и встреч.",
+  ],
+] as const;
+
+export const chooseCategory = {
+  text: "Хочу в Фокус-группу",
+  callback_data: "fg:categories",
+};
+const categoryMenu = () => ({
+  kind: "message" as const,
+  text: [
+    "Отлично, давайте выберем категорию вашего участия в группе:",
+    ...categories.map(([, label, description]) => label + " — " + description),
+  ].join("\n\n"),
+  buttons: categories.map(([key, text]) => [
+    { text, callback_data: "fg:category:" + key },
+  ]),
+});
 
 const paymentButtons = [
   [
@@ -43,7 +83,53 @@ export async function focusGroupInvitation(
   requestContact?: (kind: FocusGroupContactKind) => Promise<boolean>,
   publicPartnerName?: () => Promise<string | null>,
   hasSubmittedInterest?: () => Promise<boolean>,
+  selectCategory?: (label: string) => Promise<boolean>,
 ): Promise<Extract<LmResult, { kind: "message" }> | null> {
+  if (checkout && selectCategory) {
+    if (callback === "fg:categories") return categoryMenu();
+    const buy = /^fg:buy:(full|split):([a-z]+)$/u.exec(callback ?? "");
+    const chosen = buy && categories.find(([key]) => key === buy[2]);
+    if (chosen)
+      return checkout(
+        buy![1] === "full" ? "full" : "split",
+        1,
+        undefined,
+        chosen[1],
+      );
+    const category = categories.find(
+      ([key]) => callback === "fg:category:" + key,
+    );
+    if (category) {
+      const saved = await selectCategory(category[1]);
+      return saved
+        ? {
+            kind: "message",
+            text:
+              "Ваша категория — «" +
+              category[1] +
+              "». Выберите способ оплаты. Полная оплата — 48 000 ₽. Рассрочка — два взноса по 25 000 ₽, всего 50 000 ₽. Второй взнос нужно внести в течение трёх недель после первого. После выбора бот пришлёт ссылку на оплату. Условия участия: https://ii-tonya.ru/oferta#focus-group-appendix",
+            buttons: [
+              [
+                {
+                  text: "Полная оплата — 48 000 ₽",
+                  callback_data: "fg:buy:full:" + category[0],
+                },
+              ],
+              [
+                {
+                  text: "Рассрочка — 2 × 25 000 ₽",
+                  callback_data: "fg:buy:split:" + category[0],
+                },
+              ],
+            ],
+          }
+        : {
+            kind: "message",
+            text: "Не удалось выбрать эту категорию. Если у вас уже есть бронь, продолжите оплату в ранее выбранной категории.",
+            buttons: [[chooseCategory]],
+          };
+    }
+  }
   if (
     requestContact &&
     (callback === "fg:interest:self" || callback === "fg:interest:manager")
@@ -53,6 +139,13 @@ export async function focusGroupInvitation(
         ? "fg_interest_self_service"
         : "fg_question_manager";
     const saved = await requestContact(kind);
+    if (
+      saved &&
+      kind === "fg_interest_self_service" &&
+      selectCategory &&
+      checkout
+    )
+      return categoryMenu();
     return {
       kind: "message",
       text: saved
@@ -76,7 +169,12 @@ export async function focusGroupInvitation(
   }
   if (checkout && callback === "fg:pay:full") return checkout("full", 1);
   if (checkout && callback === "fg:pay:split") return checkout("split", 1);
-  if (checkout && callback === "fg:pay:second") return checkout("split", 2);
+  if (
+    checkout &&
+    (callback === "fg:pay:second" ||
+      (!callback && text.trim() === "Доплатить 25 000 ₽"))
+  )
+    return checkout("split", 2);
   if (callback) return null;
   const command = text.trim();
   if (checkout && /^\/fg_receipt(?:\s|$)/u.test(command)) {
@@ -134,7 +232,11 @@ export async function focusGroupInvitation(
     kind: "message",
     text: organic ? organicOfferText : greeting,
     buttons: [
-      ...(checkout && (!organic || submitted) ? paymentButtons : []),
+      ...(checkout && (!organic || submitted)
+        ? selectCategory
+          ? [[chooseCategory]]
+          : paymentButtons
+        : []),
       ...(requestContact && (!organic || !submitted)
         ? [[organic ? organicInterestButton : managerQuestionButton]]
         : []),

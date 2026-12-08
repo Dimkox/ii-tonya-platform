@@ -1,4 +1,5 @@
 import type { ResidentDocument } from "@ii-tonya/application";
+import { receiptReply } from "../focus-group-receipt-prompt.js";
 import { createWindowedRateLimiter } from "../rate-limit.js";
 import { timingSafeEqual } from "node:crypto";
 import type { FastifyPluginAsync } from "fastify";
@@ -10,6 +11,7 @@ import {
 import type { LmInput, LmResult } from "../lm-promo-dialog.js";
 export interface ExpertApplicantTelegramCapability {
   support?: SupportHandler;
+  installmentDue?: (chat: string) => Promise<boolean>;
   focusGroup?: (input: LmInput) => Promise<LmResult | null>;
   leadManager?: (input: LmInput) => Promise<LmResult | null>;
   verificationFormEnabled?: boolean;
@@ -49,6 +51,55 @@ export const expertApplicantTelegramRoutes: FastifyPluginAsync<{
     "/v1/webhooks/telegram/expert-promo/:botKey",
     {
       bodyLimit: 16384,
+      preSerialization: async (_request, _reply, response) => {
+        if (!c.installmentDue) return response;
+        const message = response as {
+          method?: string;
+          chat_id?: string;
+          reply_markup?: {
+            inline_keyboard?: Array<Array<{ callback_data?: string }>>;
+            keyboard?: Array<Array<{ text: string }>>;
+          };
+        };
+        if (
+          (message.method !== "sendMessage" &&
+            message.method !== "sendDocument") ||
+          typeof message.chat_id !== "string"
+        )
+          return response;
+        const markup = message.reply_markup;
+        if (markup && "force_reply" in markup) return response;
+        if (
+          markup?.inline_keyboard?.some((row) =>
+            row.some((b) => b.callback_data === "fg:pay:second"),
+          )
+        )
+          return response;
+        try {
+          if (!(await c.installmentDue(message.chat_id))) return response;
+        } catch {
+          _request.log.warn("focus_group_installment_menu_unavailable");
+          return response;
+        }
+        const text = "Доплатить 25 000 ₽";
+        if (markup?.keyboard)
+          return {
+            ...message,
+            reply_markup: {
+              ...markup,
+              keyboard: [...markup.keyboard, [{ text }]],
+            },
+          };
+        return {
+          ...message,
+          reply_markup: {
+            inline_keyboard: [
+              ...(markup?.inline_keyboard ?? []),
+              [{ text, callback_data: "fg:pay:second" }],
+            ],
+          },
+        };
+      },
       preHandler: async (req, reply) => {
         if (!limiter.consume(`promo:unauth:${req.ip}`, 100, 60_000))
           return reply.code(429).send({ error: "rate_limited" });
@@ -120,6 +171,13 @@ export const expertApplicantTelegramRoutes: FastifyPluginAsync<{
             (c.leadManager !== undefined && callback.data.startsWith("lm:")) ||
             (c.focusGroup !== undefined &&
               (/^fg:mp:(accept|decline|stats)$/u.test(callback.data) ||
+                callback.data === "fg:categories" ||
+                /^fg:buy:(full|split):(mind|body|movement|events|spaces)$/u.test(
+                  callback.data,
+                ) ||
+                /^fg:category:(mind|body|movement|events|spaces)$/u.test(
+                  callback.data,
+                ) ||
                 callback.data === "fg:interest:self" ||
                 callback.data === "fg:interest:manager" ||
                 callback.data === "fg:profile:start" ||
@@ -282,7 +340,12 @@ export const expertApplicantTelegramRoutes: FastifyPluginAsync<{
           !/[\p{Cc}\p{Cf}]/u.test(rawName)
             ? rawName
             : undefined;
+        const receiptChoice =
+          c.focusGroup && !callback && message
+            ? receiptReply(message, c.botId, chatId)
+            : undefined;
         const input = {
+          ...(receiptChoice ? { receiptReply: receiptChoice } : {}),
           botId: c.botId,
           botKey: c.botKey,
           telegramUserId: userId,
@@ -306,9 +369,15 @@ export const expertApplicantTelegramRoutes: FastifyPluginAsync<{
             const common = {
               chat_id: chatId,
               protect_content: result.kind !== "document",
-              reply_markup: result.buttons.length
-                ? { inline_keyboard: result.buttons }
-                : { remove_keyboard: true },
+              reply_markup:
+                result.kind === "message" && result.promptEmail
+                  ? {
+                      force_reply: true,
+                      input_field_placeholder: "Ваш email для чека",
+                    }
+                  : result.buttons.length
+                    ? { inline_keyboard: result.buttons }
+                    : { remove_keyboard: true },
             };
             return result.kind === "document"
               ? {

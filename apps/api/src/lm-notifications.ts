@@ -381,11 +381,16 @@ export async function sendFocusGroupChatInvite(
     protect_content: true,
     text:
       (deadline
-        ? `Первый платёж принят! Второй взнос 25 000 ₽ нужно внести до ${deadline} по Москве. `
+        ? `Первый платёж принят! Внесите оставшиеся 25 000 ₽ в течение 2–3 недель, до ${deadline} по Москве. `
         : "Оплата принята! ") +
       "Добро пожаловать в фокус-группу. Ваша публичная карточка пока скрыта. Татьяна отдельно пригласит вас заполнить профиль.",
     reply_markup: {
-      inline_keyboard: [[{ text: "Войти в закрытый чат", url: inviteUrl }]],
+      inline_keyboard: [
+        [{ text: "Войти в закрытый чат", url: inviteUrl }],
+        ...(deadline
+          ? [[{ text: "Доплатить 25 000 ₽", callback_data: "fg:pay:second" }]]
+          : []),
+      ],
     },
   });
   if (
@@ -466,7 +471,7 @@ export async function sendFocusGroupInstallmentReminder(
       : {
           reply_markup: {
             inline_keyboard: [
-              [{ text: "Оплатить сейчас", callback_data: "fg:pay:second" }],
+              [{ text: "Доплатить 25 000 ₽", callback_data: "fg:pay:second" }],
             ],
           },
         }),
@@ -579,14 +584,21 @@ export async function sendFocusGroupEnrollmentReminder(
     ? "Первый взнос уже принят. Остаток по вашей рассрочке — 25 000 ₽. Индивидуальный срок второго взноса сохраняется."
     : "Набор закрывается в конце 25 декабря по Москве. Год участия стоит 48 000 ₽ при оплате сразу или 50 000 ₽ двумя взносами.";
   const buttons = secondDue
-    ? [[{ text: "Оплатить второй взнос", callback_data: "fg:pay:second" }]]
+    ? [[{ text: "Доплатить 25 000 ₽", callback_data: "fg:pay:second" }]]
     : [
-        ...(firstPlan === "split"
-          ? []
-          : [[{ text: "Оплатить сразу", callback_data: "fg:pay:full" }]]),
-        ...(firstPlan === "full"
-          ? []
-          : [[{ text: "Первый взнос", callback_data: "fg:pay:split" }]]),
+        [
+          firstPlan === "full"
+            ? {
+                text: "Продолжить оплату 48 000 ₽",
+                callback_data: "fg:pay:full",
+              }
+            : firstPlan === "split"
+              ? {
+                  text: "Продолжить оплату взноса 25 000 ₽",
+                  callback_data: "fg:pay:split",
+                }
+              : { text: "Хочу в Фокус-группу", callback_data: "fg:categories" },
+        ],
         [
           {
             text: day === 25 ? "Отказаться" : "Не интересно",

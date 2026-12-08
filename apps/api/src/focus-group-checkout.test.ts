@@ -83,7 +83,11 @@ it.each([
       1,
     );
     expect(response.text).toContain(expected);
-    expect(response.buttons).toEqual([]);
+    expect(response.buttons).toEqual(
+      message === "fg_category_required" || message === "fg_category_full"
+        ? [[{ text: "Выбрать категорию", callback_data: "fg:categories" }]]
+        : [],
+    );
     expect(contacts.receiptContactForOrder).not.toHaveBeenCalled();
   },
 );
@@ -141,7 +145,10 @@ it.each(["full", "split"] as const)(
       1,
       "expert@example.org",
     );
-    expect(message.text).toContain("Хочу в Фокус-группу");
+    expect(message.buttons.flat()).toContainEqual({
+      text: "Хочу в Фокус-группу",
+      callback_data: "fg:interest:self",
+    });
     expect(execute).toHaveBeenCalledTimes(1);
     expect(client.createPayment).not.toHaveBeenCalled();
   },
@@ -175,3 +182,64 @@ it("rotates only the locally bound attempt after an authenticated terminal cance
   expect(getPayment).toHaveBeenCalledWith("bound");
   expect(execute).toHaveBeenCalledTimes(2);
 });
+
+it.each([
+  ["full", 1, 4800000],
+  ["split", 1, 2500000],
+  ["split", 2, 2500000],
+] as const)(
+  "requires email and attaches a separate fiscal receipt for %s installment %i",
+  async (plan, part, amount) => {
+    const tx = { execute: vi.fn() };
+    const id = "intent-" + part;
+    const db = {
+      transaction: async (work: (t: typeof tx) => Promise<unknown>) => {
+        tx.execute
+          .mockResolvedValueOnce({ rows: [{ missing_interest: false }] })
+          .mockResolvedValueOnce({
+            rows: [
+              {
+                id,
+                amount_minor: String(amount),
+                attempt: 1,
+                attempt_key: id,
+                provider_payment_id: null,
+              },
+            ],
+          })
+          .mockResolvedValueOnce({ rows: [{ payer: "owner" }] });
+        return work(tx);
+      },
+      execute: vi.fn(async () => ({ rows: [] })),
+    };
+    const createPayment = vi.fn(async () => ({
+      id: "provider",
+      test: true,
+      metadata: { purpose: "focus_group", operation_id: id },
+      amount: { value: (amount / 100).toFixed(2), currency: "RUB" },
+      status: "pending",
+      paid: false,
+      confirmation: { url: "https://yoomoney.ru/checkout" },
+    }));
+    const begin = focusGroupCheckoutForBot(db as never, "scope", {
+      client: { createPayment },
+      mode: "test",
+      contacts: {
+        receiptContactForOrder: async () => ({ phone: "+79990000000" }),
+      },
+      item: {},
+      returnUrl: "https://example.org",
+    } as never)({ telegramUserId: "42" } as never);
+    expect((await begin(plan, part)).promptEmail).toBe(true);
+    expect(createPayment).not.toHaveBeenCalled();
+    await begin(plan, part, "buyer@example.org");
+    expect(createPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amountMinor: BigInt(amount),
+        receipt: expect.objectContaining({
+          customer: { email: "buyer@example.org" },
+        }),
+      }),
+    );
+  },
+);
