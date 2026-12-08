@@ -8,6 +8,7 @@ it("binds email replies and category callbacks to the private promo bot before L
   const app = Fastify();
   const secret = "x".repeat(24);
   let due = true;
+  const installmentDue = vi.fn(async () => due);
   const focusGroup = vi.fn(async (input: LmInput) => ({
     kind: "message" as const,
     text: input.receiptReply ?? input.callbackData ?? "menu",
@@ -22,7 +23,7 @@ it("binds email replies and category callbacks to the private promo bot before L
       webhookSecret: secret,
       focusGroup,
       leadManager: lm,
-      installmentDue: async () => due,
+      installmentDue,
       service: { handle: vi.fn() },
     },
   });
@@ -79,6 +80,12 @@ it("binds email replies and category callbacks to the private promo bot before L
       (await replyTo({ ...parent, chat: { id: 777, type: "private" } })).json()
         .text,
     ).toBe("menu");
+    installmentDue.mockRejectedValueOnce(
+      new Error("db temporarily unavailable"),
+    );
+    const degraded = await replyTo(parent);
+    expect(degraded.statusCode).toBe(200);
+    expect(degraded.json().text).toBe("second");
     expect(lm).not.toHaveBeenCalled();
   } finally {
     await app.close();

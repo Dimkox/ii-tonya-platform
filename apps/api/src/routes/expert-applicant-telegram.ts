@@ -71,10 +71,15 @@ export const expertApplicantTelegramRoutes: FastifyPluginAsync<{
         if (
           markup?.inline_keyboard?.some((row) =>
             row.some((b) => b.callback_data === "fg:pay:second"),
-          ) ||
-          !(await c.installmentDue(message.chat_id))
+          )
         )
           return response;
+        try {
+          if (!(await c.installmentDue(message.chat_id))) return response;
+        } catch {
+          _request.log.warn("focus_group_installment_menu_unavailable");
+          return response;
+        }
         const text = "Доплатить 25 000 ₽";
         if (markup?.keyboard)
           return {
