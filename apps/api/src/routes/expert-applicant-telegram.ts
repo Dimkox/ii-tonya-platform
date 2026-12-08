@@ -62,7 +62,8 @@ export const expertApplicantTelegramRoutes: FastifyPluginAsync<{
           };
         };
         if (
-          message.method !== "sendMessage" ||
+          (message.method !== "sendMessage" &&
+            message.method !== "sendDocument") ||
           typeof message.chat_id !== "string"
         )
           return response;

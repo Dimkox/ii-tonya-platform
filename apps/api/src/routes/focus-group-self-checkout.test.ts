@@ -2,18 +2,20 @@ import Fastify from "fastify";
 import { expect, it, vi } from "vitest";
 import { expertApplicantTelegramRoutes } from "./expert-applicant-telegram.js";
 import { receiptPrompt } from "../focus-group-receipt-prompt.js";
-import type { LmInput } from "../lm-promo-dialog.js";
+import type { LmInput, LmResult } from "../lm-promo-dialog.js";
 
 it("binds email replies and category callbacks to the private promo bot before LM routing", async () => {
   const app = Fastify();
   const secret = "x".repeat(24);
   let due = true;
   const installmentDue = vi.fn(async () => due);
-  const focusGroup = vi.fn(async (input: LmInput) => ({
-    kind: "message" as const,
-    text: input.receiptReply ?? input.callbackData ?? "menu",
-    buttons: [],
-  }));
+  const focusGroup = vi.fn(
+    async (input: LmInput): Promise<LmResult | null> => ({
+      kind: "message" as const,
+      text: input.receiptReply ?? input.callbackData ?? "menu",
+      buttons: [],
+    }),
+  );
   const lm = vi.fn();
   await app.register(expertApplicantTelegramRoutes, {
     enabled: true,
@@ -87,6 +89,22 @@ it("binds email replies and category callbacks to the private promo bot before L
     expect(degraded.statusCode).toBe(200);
     expect(degraded.json().text).toBe("second");
     expect(lm).not.toHaveBeenCalled();
+    due = true;
+    focusGroup.mockResolvedValueOnce(null);
+    lm.mockResolvedValueOnce({
+      kind: "document",
+      document: "file-id",
+      caption: "Договор",
+      buttons: [],
+    });
+    const document = await send({
+      message: { chat, from: buyer, text: "Договор" },
+    });
+    expect(document.json().method).toBe("sendDocument");
+    expect(document.json().reply_markup.inline_keyboard.flat()).toContainEqual({
+      text: "Доплатить 25 000 ₽",
+      callback_data: "fg:pay:second",
+    });
   } finally {
     await app.close();
   }
