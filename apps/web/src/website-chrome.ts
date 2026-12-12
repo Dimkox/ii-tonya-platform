@@ -33,6 +33,6 @@ export function renderWebsiteFooter(linksToLanding = false): string {
       <div><a class="brand footer-brand" href="${prefix}#top"><span>ии-</span>Тоня</a><p>${copy.tagline}</p><p>${copy.slogan}</p></div>
       <nav aria-label="Навигация в подвале"><a href="${prefix}#about">О проекте</a>${roleLinks}<a href="${prefix}#faq">FAQ</a><a href="${prefix}#contacts">Контакты</a></nav>
       <nav aria-label="Юридическая информация"><a href="/privacy">Политика конфиденциальности</a><a href="/oferta">Публичная оферта</a></nav>
-      <div class="operator"><p>${escapeHtml(operator.name)}</p><p>ИНН ${escapeHtml(operator.inn)}</p><p>ОГРНИП ${escapeHtml(operator.ogrnip)}</p><p>${escapeHtml(operator.address)}</p><p>© 2026 ии-Тоня. Все права защищены.</p></div>
+      <div class="operator"><p>${escapeHtml(operator.name)}</p><p>ИНН ${escapeHtml(operator.inn)}</p><p>ОГРНИП ${escapeHtml(operator.ogrnip)}</p><p>Уведомление об обработке персональных данных № 100533060</p><p>${escapeHtml(operator.address)}</p><p>© 2026 ии-Тоня. Все права защищены.</p></div>
     </footer>`;
 }
